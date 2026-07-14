@@ -2,7 +2,10 @@
 
 > A ele App by vue2
 
-Vue+es6+webpack  仿饿了么APP  Vue2重构学习项目
+Vue+es6+webpack
+
+仿饿了么APP  Vue2重构学习项目
+
 https://lrtwjhs.github.io/demo/ele
 
 ## Build Setup

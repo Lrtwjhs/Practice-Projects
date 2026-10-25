@@ -1,0 +1,144 @@
+package com.lumina.weather.store;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import com.lumina.weather.model.Models;
+import java.util.ArrayList;
+import java.util.Iterator;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/* JADX INFO: loaded from: C:\Users\Admin\AppData\Local\Temp\yunjia_apk\classes.dex */
+public class Prefs {
+    public static final int MAX_CITIES = 10;
+    private static final String SP = "lumina_weather";
+    private static Prefs inst;
+    private final SharedPreferences sp;
+
+    private Prefs(Context context) {
+        this.sp = context.getApplicationContext().getSharedPreferences(SP, 0);
+    }
+
+    public static synchronized Prefs get(Context context) {
+        if (inst == null) {
+            inst = new Prefs(context);
+        }
+        return inst;
+    }
+
+    public static Models.City defaultCity() {
+        Models.City city = new Models.City();
+        city.name = "北京";
+        city.admin = "北京市";
+        city.country = "中国";
+        city.lat = 39.9042d;
+        city.lon = 116.4074d;
+        return city;
+    }
+
+    public static boolean isDefaultCity(Models.City city) {
+        return city != null && !city.located && "北京".equals(city.name);
+    }
+
+    public ArrayList<Models.City> getCities() {
+        ArrayList<Models.City> arrayList = new ArrayList<>();
+        try {
+            JSONArray jSONArray = new JSONArray(this.sp.getString("cities", "[]"));
+            for (int i = 0; i < jSONArray.length(); i++) {
+                arrayList.add(Models.City.fromJson(jSONArray.getJSONObject(i)));
+            }
+        } catch (Exception e) {
+        }
+        boolean changed = false;
+        int beijingAt = -1;
+        for (int i = 0; i < arrayList.size(); i++) {
+            if (isDefaultCity(arrayList.get(i))) {
+                beijingAt = i;
+                break;
+            }
+        }
+        if (beijingAt < 0) {
+            arrayList.add(0, defaultCity());
+            changed = true;
+        } else if (beijingAt > 0) {
+            arrayList.add(0, arrayList.remove(beijingAt));
+            changed = true;
+        }
+        if (arrayList.size() > MAX_CITIES) {
+            arrayList = new ArrayList<>(arrayList.subList(0, MAX_CITIES));
+            changed = true;
+        }
+        if (changed) {
+            saveCities(arrayList);
+        }
+        return arrayList;
+    }
+
+    public void saveCities(ArrayList<Models.City> arrayList) {
+        JSONArray jSONArray = new JSONArray();
+        try {
+            Iterator<Models.City> it = arrayList.iterator();
+            while (it.hasNext()) {
+                jSONArray.put(it.next().toJson());
+            }
+        } catch (Exception e) {
+        }
+        this.sp.edit().putString("cities", jSONArray.toString()).commit();
+    }
+
+    public int getCurrentIndex() {
+        return this.sp.getInt("current_index", 0);
+    }
+
+    public void setCurrentIndex(int i) {
+        this.sp.edit().putInt("current_index", i).commit();
+    }
+
+    public String getCurrentKey() {
+        return this.sp.getString("current_key", "");
+    }
+
+    public void setCurrentKey(String str) {
+        this.sp.edit().putString("current_key", str).commit();
+    }
+
+    public int resolveIndex(ArrayList<Models.City> arrayList) {
+        if (arrayList.isEmpty()) {
+            return 0;
+        }
+        String currentKey = getCurrentKey();
+        if (currentKey != null && !currentKey.isEmpty()) {
+            for (int i = 0; i < arrayList.size(); i++) {
+                if (arrayList.get(i).key().equals(currentKey)) {
+                    return i;
+                }
+            }
+        }
+        int currentIndex = getCurrentIndex();
+        int i2 = currentIndex >= 0 ? currentIndex : 0;
+        return i2 > arrayList.size() + (-1) ? arrayList.size() - 1 : i2;
+    }
+
+    public void saveWeatherCache(String str, Models.Bundle bundle) {
+        try {
+            this.sp.edit().putString("cache_" + str, bundle.toJson().toString()).commit();
+        } catch (Exception e) {
+        }
+    }
+
+    public void clearWeatherCache(String str) {
+        this.sp.edit().remove("cache_" + str).commit();
+    }
+
+    public Models.Bundle loadWeatherCache(String str) {
+        try {
+            String string = this.sp.getString("cache_" + str, null);
+            if (string == null) {
+                return null;
+            }
+            return Models.Bundle.fromJson(new JSONObject(string));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+}

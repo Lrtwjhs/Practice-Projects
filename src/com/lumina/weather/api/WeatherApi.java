@@ -1,0 +1,305 @@
+package com.lumina.weather.api;
+
+import com.lumina.weather.model.Models;
+import com.lumina.weather.util.Http;
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Iterator;
+import java.util.Locale;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/* JADX INFO: loaded from: C:\Users\Admin\AppData\Local\Temp\yunjia_apk\classes.dex */
+public class WeatherApi {
+    private static boolean isCityLevel(String str) {
+        return "PPLC".equals(str) || "PPLA".equals(str) || "PPLA2".equals(str);
+    }
+
+    private static boolean isDistrictName(String str) {
+        return str.endsWith("区") || str.endsWith("县") || str.endsWith("旗") || str.endsWith("市") || str.endsWith("林区") || str.endsWith("特区") || str.endsWith("街道") || str.endsWith("乡") || str.endsWith("镇");
+    }
+
+    private static ArrayList<Models.City> dedupe(ArrayList<Models.City> arrayList) {
+        boolean z;
+        ArrayList<Models.City> arrayList2 = new ArrayList<>();
+        for (Models.City city : arrayList) {
+            Iterator<Models.City> it = arrayList2.iterator();
+            while (true) {
+                if (!it.hasNext()) {
+                    z = false;
+                    break;
+                }
+                Models.City next = it.next();
+                if (next.name.equals(city.name) && next.admin.equals(city.admin)) {
+                    z = true;
+                    break;
+                }
+            }
+            if (!z) {
+                arrayList2.add(city);
+            }
+        }
+        return arrayList2;
+    }
+
+    private static String trimCitySuffix(String str) {
+        return (str.length() < 3 || !str.endsWith("市")) ? str : str.substring(0, str.length() - 1);
+    }
+
+    private static boolean hasChinese(String str) {
+        for (int i = 0; i < str.length(); i++) {
+            char cCharAt = str.charAt(i);
+            if (cCharAt >= 19968 && cCharAt <= 40869) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void collect(String str, ArrayList<Models.City> arrayList, ArrayList<Models.City> arrayList2) throws Exception {
+        JSONArray jSONArrayOptJSONArray = new JSONObject(Http.get("https://geocoding-api.open-meteo.com/v1/search?count=50&language=zh&format=json&name=" + URLEncoder.encode(str, "UTF-8"))).optJSONArray("results");
+        if (jSONArrayOptJSONArray != null) {
+            for (int i = 0; i < jSONArrayOptJSONArray.length(); i++) {
+                JSONObject jSONObjectOptJSONObject = jSONArrayOptJSONArray.optJSONObject(i);
+                if (jSONObjectOptJSONObject != null) {
+                    String strOptString = jSONObjectOptJSONObject.optString("name", "");
+                    if (!strOptString.isEmpty()) {
+                        Models.City city = new Models.City();
+                        city.name = trimCitySuffix(strOptString);
+                        city.admin = jSONObjectOptJSONObject.optString("admin1", "");
+                        city.country = jSONObjectOptJSONObject.optString("country", "");
+                        city.lat = jSONObjectOptJSONObject.optDouble("latitude");
+                        city.lon = jSONObjectOptJSONObject.optDouble("longitude");
+                        city.population = jSONObjectOptJSONObject.optLong("population", 0L);
+                        if (isCityLevel(jSONObjectOptJSONObject.optString("feature_code", ""))) {
+                            arrayList.add(city);
+                        } else if (city.population >= 100000) {
+                            arrayList2.add(city);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    public static ArrayList<Models.City> searchCity(String str) throws Exception {
+        ArrayList arrayList = new ArrayList();
+        ArrayList arrayList2 = new ArrayList();
+        collect(str, arrayList, arrayList2);
+        if (hasChinese(str) && arrayList.size() < 3 && !str.endsWith("市") && !str.endsWith("区") && !str.endsWith("县") && !str.endsWith("旗")) {
+            collect(str + "市", arrayList, new ArrayList());
+        }
+        if (!arrayList.isEmpty()) {
+            arrayList2 = arrayList;
+        }
+        ArrayList<Models.City> arrayListDedupe = dedupe(arrayList2);
+        Collections.sort(arrayListDedupe, new Comparator<Models.City>() { // from class: com.lumina.weather.api.WeatherApi.1
+            @Override // java.util.Comparator
+            public int compare(Models.City city, Models.City city2) {
+                if (city.population == city2.population) {
+                    return 0;
+                }
+                return city.population > city2.population ? -1 : 1;
+            }
+        });
+        return arrayListDedupe.size() > 8 ? new ArrayList<>(arrayListDedupe.subList(0, 8)) : arrayListDedupe;
+    }
+
+    // 取行政区划中最深的三级，返回 {最深层, 上一级, 上上级}
+    private static String[] pickLastLevels(JSONObject jSONObject, String str) {
+        String[] strArr = {"", "", ""};
+        int[] iArr = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+        JSONArray jSONArrayOptJSONArray = jSONObject == null ? null : jSONObject.optJSONArray("administrative");
+        if (jSONArrayOptJSONArray != null) {
+            for (int i = 0; i < jSONArrayOptJSONArray.length(); i++) {
+                JSONObject jSONObjectOptJSONObject = jSONArrayOptJSONArray.optJSONObject(i);
+                if (jSONObjectOptJSONObject != null) {
+                    int iOptInt = jSONObjectOptJSONObject.optInt("adminLevel", 0);
+                    String strOptString = jSONObjectOptJSONObject.optString("name", "");
+                    if (iOptInt >= 4 && !strOptString.isEmpty() && !strOptString.equals(str) && !"中国".equals(strOptString) && !"中华人民共和国".equals(strOptString) && isDistrictName(strOptString)) {
+                        for (int i2 = 0; i2 < 3; i2++) {
+                            if (iOptInt > iArr[i2]) {
+                                for (int i3 = 2; i3 > i2; i3--) {
+                                    iArr[i3] = iArr[i3 - 1];
+                                    strArr[i3] = strArr[i3 - 1];
+                                }
+                                iArr[i2] = iOptInt;
+                                strArr[i2] = strOptString;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return strArr;
+    }
+
+    private static boolean isStreetLevel(String str) {
+        return str.endsWith("街道") || str.endsWith("乡") || str.endsWith("镇");
+    }
+
+    public static Models.City reverseGeocode(double d, double d2) throws Exception {
+        JSONObject jSONObject = new JSONObject(Http.get(String.format(Locale.US, "https://api-bdc.io/data/reverse-geocode-client?latitude=%f&longitude=%f&localityLanguage=zh-Hans", Double.valueOf(d), Double.valueOf(d2))));
+        String strOptString = jSONObject.optString("countryName", "");
+        String strOptString2 = jSONObject.optString("principalSubdivision", "");
+        String strOptString3 = jSONObject.optString("city", "");
+        String strOptString4 = jSONObject.optString("locality", "");
+        String[] strArr = pickLastLevels(jSONObject.optJSONObject("localityInfo"), strOptString);
+        Models.City city = new Models.City();
+        city.lat = d;
+        city.lon = d2;
+        city.located = true;
+        city.country = strOptString;
+        if (!strArr[0].isEmpty()) {
+            if (isStreetLevel(strArr[0]) && !strArr[1].isEmpty()) {
+                city.name = strArr[1];
+                city.detail = strArr[0];
+                city.admin = strArr[2];
+            } else {
+                city.name = strArr[0];
+                city.admin = strArr[1];
+            }
+            return city;
+        }
+        if (!strOptString4.isEmpty()) {
+            city.name = strOptString4;
+            city.admin = strOptString3;
+        } else if (!strOptString3.isEmpty()) {
+            city.name = strOptString3;
+            city.admin = strOptString2;
+        } else if (!strOptString2.isEmpty()) {
+            city.name = strOptString2;
+        } else {
+            city.name = "当前位置";
+        }
+        return city;
+    }
+
+    private static void parseCurrent(JSONObject jSONObject, Models.Current current) {
+        if (jSONObject != null) {
+            current.temp = jSONObject.optDouble("temperature_2m");
+            current.feelsLike = jSONObject.optDouble("apparent_temperature");
+            current.humidity = jSONObject.optInt("relative_humidity_2m");
+            current.isDay = jSONObject.optInt("is_day", 1) == 1;
+            current.weatherCode = jSONObject.optInt("weather_code");
+            current.cloudCover = jSONObject.optDouble("cloud_cover");
+            current.pressure = jSONObject.optDouble("surface_pressure");
+            current.windSpeed = jSONObject.optDouble("wind_speed_10m");
+            current.windDir = jSONObject.optInt("wind_direction_10m");
+            current.time = jSONObject.optString("time");
+        }
+    }
+
+    public static Models.Current fetchCurrent(Models.City city) throws Exception {
+        JSONObject jSONObject = new JSONObject(Http.get(String.format(Locale.US, "https://api.open-meteo.com/v1/forecast?latitude=%f&longitude=%f&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m&timezone=auto", Double.valueOf(city.lat), Double.valueOf(city.lon))));
+        Models.Current current = new Models.Current();
+        parseCurrent(jSONObject.optJSONObject("current"), current);
+        return current;
+    }
+
+    public static Models.Bundle fetch(Models.City city) throws Exception {
+        Models.Bundle bundle = new Models.Bundle();
+        bundle.city = city;
+        bundle.fetchTime = System.currentTimeMillis();
+        JSONObject jSONObject = new JSONObject(Http.get(String.format(Locale.US, "https://api.open-meteo.com/v1/forecast?latitude=%f&longitude=%f&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m&hourly=temperature_2m,weather_code,precipitation_probability,visibility&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max,wind_speed_10m_max&timezone=auto&forecast_days=15&wind_speed_unit=kmh", Double.valueOf(city.lat), Double.valueOf(city.lon))));
+        parseCurrent(jSONObject.optJSONObject("current"), bundle.current);
+        JSONObject jSONObjectOptJSONObject = jSONObject.optJSONObject("hourly");
+        if (jSONObjectOptJSONObject != null) {
+            JSONArray jSONArrayOptJSONArray = jSONObjectOptJSONObject.optJSONArray("time");
+            JSONArray jSONArrayOptJSONArray2 = jSONObjectOptJSONObject.optJSONArray("temperature_2m");
+            JSONArray jSONArrayOptJSONArray3 = jSONObjectOptJSONObject.optJSONArray("weather_code");
+            JSONArray jSONArrayOptJSONArray4 = jSONObjectOptJSONObject.optJSONArray("precipitation_probability");
+            JSONArray jSONArrayOptJSONArray5 = jSONObjectOptJSONObject.optJSONArray("visibility");
+            if (jSONArrayOptJSONArray != null) {
+                String strSubstring = bundle.current.time.length() >= 13 ? bundle.current.time.substring(0, 13) : "";
+                int i = 0;
+                while (true) {
+                    if (i >= jSONArrayOptJSONArray.length()) {
+                        i = 0;
+                        break;
+                    }
+                    String strOptString = jSONArrayOptJSONArray.optString(i);
+                    if (!strSubstring.isEmpty() && strOptString.startsWith(strSubstring)) {
+                        break;
+                    }
+                    i++;
+                }
+                for (int i2 = i; i2 < jSONArrayOptJSONArray.length() && bundle.hours.size() < 24; i2++) {
+                    Models.Hourly hourly = new Models.Hourly();
+                    hourly.time = jSONArrayOptJSONArray.optString(i2);
+                    if (jSONArrayOptJSONArray2 != null) {
+                        hourly.temp = jSONArrayOptJSONArray2.optDouble(i2);
+                    }
+                    if (jSONArrayOptJSONArray3 != null) {
+                        hourly.code = jSONArrayOptJSONArray3.optInt(i2);
+                    }
+                    if (jSONArrayOptJSONArray4 != null) {
+                        hourly.precipProb = jSONArrayOptJSONArray4.optInt(i2);
+                    }
+                    bundle.hours.add(hourly);
+                }
+                if (jSONArrayOptJSONArray5 != null && i < jSONArrayOptJSONArray5.length()) {
+                    bundle.current.visibility = jSONArrayOptJSONArray5.optDouble(i) / 1000.0d;
+                }
+            }
+        }
+        JSONObject jSONObjectOptJSONObject2 = jSONObject.optJSONObject("daily");
+        if (jSONObjectOptJSONObject2 != null) {
+            JSONArray jSONArrayOptJSONArray6 = jSONObjectOptJSONObject2.optJSONArray("time");
+            JSONArray jSONArrayOptJSONArray7 = jSONObjectOptJSONObject2.optJSONArray("weather_code");
+            JSONArray jSONArrayOptJSONArray8 = jSONObjectOptJSONObject2.optJSONArray("temperature_2m_max");
+            JSONArray jSONArrayOptJSONArray9 = jSONObjectOptJSONObject2.optJSONArray("temperature_2m_min");
+            JSONArray jSONArrayOptJSONArray10 = jSONObjectOptJSONObject2.optJSONArray("sunrise");
+            JSONArray jSONArrayOptJSONArray11 = jSONObjectOptJSONObject2.optJSONArray("sunset");
+            JSONArray jSONArrayOptJSONArray12 = jSONObjectOptJSONObject2.optJSONArray("uv_index_max");
+            JSONArray jSONArrayOptJSONArray13 = jSONObjectOptJSONObject2.optJSONArray("precipitation_probability_max");
+            JSONArray jSONArrayOptJSONArray14 = jSONObjectOptJSONObject2.optJSONArray("wind_speed_10m_max");
+            if (jSONArrayOptJSONArray6 != null) {
+                for (int i3 = 0; i3 < jSONArrayOptJSONArray6.length(); i3++) {
+                    Models.Daily daily = new Models.Daily();
+                    daily.date = jSONArrayOptJSONArray6.optString(i3);
+                    if (jSONArrayOptJSONArray7 != null) {
+                        daily.code = jSONArrayOptJSONArray7.optInt(i3);
+                    }
+                    if (jSONArrayOptJSONArray8 != null) {
+                        daily.tMax = jSONArrayOptJSONArray8.optDouble(i3);
+                    }
+                    if (jSONArrayOptJSONArray9 != null) {
+                        daily.tMin = jSONArrayOptJSONArray9.optDouble(i3);
+                    }
+                    if (jSONArrayOptJSONArray10 != null) {
+                        daily.sunrise = jSONArrayOptJSONArray10.optString(i3);
+                    }
+                    if (jSONArrayOptJSONArray11 != null) {
+                        daily.sunset = jSONArrayOptJSONArray11.optString(i3);
+                    }
+                    if (jSONArrayOptJSONArray12 != null) {
+                        daily.uvMax = jSONArrayOptJSONArray12.optDouble(i3);
+                    }
+                    if (jSONArrayOptJSONArray13 != null) {
+                        daily.precipProbMax = jSONArrayOptJSONArray13.optInt(i3);
+                    }
+                    if (jSONArrayOptJSONArray14 != null) {
+                        daily.windMax = jSONArrayOptJSONArray14.optDouble(i3);
+                    }
+                    bundle.days.add(daily);
+                }
+            }
+        }
+        try {
+            JSONObject jSONObjectOptJSONObject3 = new JSONObject(Http.get(String.format(Locale.US, "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=%f&longitude=%f&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide&timezone=auto", Double.valueOf(city.lat), Double.valueOf(city.lon)))).optJSONObject("current");
+            if (jSONObjectOptJSONObject3 != null) {
+                bundle.aqi.usAqi = jSONObjectOptJSONObject3.optDouble("us_aqi", -1.0d);
+                bundle.aqi.pm25 = jSONObjectOptJSONObject3.optDouble("pm2_5", -1.0d);
+                bundle.aqi.pm10 = jSONObjectOptJSONObject3.optDouble("pm10", -1.0d);
+                bundle.aqi.o3 = jSONObjectOptJSONObject3.optDouble("ozone", -1.0d);
+                bundle.aqi.no2 = jSONObjectOptJSONObject3.optDouble("nitrogen_dioxide", -1.0d);
+            }
+        } catch (Exception e) {
+        }
+        return bundle;
+    }
+}

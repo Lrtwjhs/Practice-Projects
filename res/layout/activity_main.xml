@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.lumina.weather.ui.SwipeFrameLayout android:id="@id/root" android:layout_width="fill_parent" android:layout_height="fill_parent"
+  xmlns:android="http://schemas.android.com/apk/res/android">
+    <com.lumina.weather.ui.SkyView android:id="@id/sky" android:layout_width="fill_parent" android:layout_height="fill_parent" />
+    <ScrollView android:id="@id/scroller" android:scrollbars="none" android:layout_width="fill_parent" android:layout_height="fill_parent" android:overScrollMode="never">
+        <LinearLayout android:orientation="vertical" android:id="@id/content" android:paddingLeft="20.0dip" android:paddingRight="20.0dip" android:paddingBottom="28.0dip" android:layout_width="fill_parent" android:layout_height="wrap_content">
+            <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="48.0dip">
+                <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:layout_width="0.0dip" android:layout_height="wrap_content" android:layout_weight="1.0">
+                    <ImageView android:id="@id/ivLocated" android:visibility="gone" android:layout_width="18.0dip" android:layout_height="18.0dip" android:layout_marginRight="6.0dip" android:src="@drawable/ic_location" android:alpha="0.9" />
+                    <TextView android:textSize="21.0sp" android:textStyle="bold" android:textColor="#ffffffff" android:id="@id/tvCity" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="--" />
+                </LinearLayout>
+                <ImageView android:id="@id/btnRefresh" android:background="?android:selectableItemBackgroundBorderless" android:padding="8.0dip" android:layout_width="40.0dip" android:layout_height="40.0dip" android:src="@drawable/ic_refresh" android:scaleType="centerInside" />
+                <ImageView android:id="@id/btnCity" android:background="?android:selectableItemBackgroundBorderless" android:padding="8.0dip" android:layout_width="40.0dip" android:layout_height="40.0dip" android:src="@drawable/ic_add" android:scaleType="centerInside" />
+            </LinearLayout>
+            <TextView android:textSize="12.0sp" android:textColor="#ccffffff" android:id="@id/tvDate" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4.0dip" android:text="--" />
+            <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="10.0dip">
+                <LinearLayout android:orientation="vertical" android:layout_width="0.0dip" android:layout_height="wrap_content" android:layout_weight="1.0">
+                    <TextView android:textSize="86.0sp" android:textColor="#ffffffff" android:id="@id/tvTemp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="--°" android:includeFontPadding="false" android:fontFamily="sans-serif-thin" />
+                    <TextView android:textSize="17.0sp" android:textColor="#ffffffff" android:id="@id/tvCond" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2.0dip" android:text="--" />
+                    <TextView android:textSize="13.0sp" android:textColor="#b3ffffff" android:id="@id/tvFeels" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4.0dip" android:text="--" />
+                </LinearLayout>
+                <com.lumina.weather.ui.WeatherIconView android:id="@id/ivBigIcon" android:layout_width="128.0dip" android:layout_height="128.0dip" />
+            </LinearLayout>
+            <TextView android:textSize="12.0sp" android:textColor="#ffffffff" android:id="@id/tvAqi" android:paddingLeft="12.0dip" android:paddingTop="5.0dip" android:paddingRight="12.0dip" android:paddingBottom="5.0dip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10.0dip" android:text="AQI --" />
+            <LinearLayout android:orientation="vertical" android:background="@drawable/card_bg" android:padding="16.0dip" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="18.0dip">
+                <TextView android:textSize="13.0sp" android:textColor="#b3ffffff" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="24小时预报" />
+                <HorizontalScrollView android:scrollbars="none" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="8.0dip" android:overScrollMode="never">
+                    <com.lumina.weather.ui.HourlyChartView android:id="@id/hourlyChart" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                </HorizontalScrollView>
+            </LinearLayout>
+            <LinearLayout android:orientation="vertical" android:background="@drawable/card_bg" android:padding="16.0dip" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="14.0dip">
+                <TextView android:textSize="13.0sp" android:textColor="#b3ffffff" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="15天预报" />
+                <LinearLayout android:orientation="vertical" android:id="@id/dailyList" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="6.0dip" />
+            </LinearLayout>
+            <LinearLayout android:orientation="vertical" android:background="@drawable/card_bg" android:padding="16.0dip" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="14.0dip">
+                <TextView android:textSize="13.0sp" android:textColor="#b3ffffff" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="今日详情" />
+                <GridLayout android:id="@id/detailGrid" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="8.0dip" android:columnCount="2" />
+            </LinearLayout>
+            <LinearLayout android:orientation="vertical" android:background="@drawable/card_bg" android:padding="16.0dip" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="14.0dip">
+                <TextView android:textSize="13.0sp" android:textColor="#b3ffffff" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="日出日落" />
+                <com.lumina.weather.ui.SunPathView android:id="@id/sunPath" android:layout_width="fill_parent" android:layout_height="130.0dip" android:layout_marginTop="6.0dip" />
+            </LinearLayout>
+            <LinearLayout android:orientation="vertical" android:background="@drawable/card_bg" android:padding="16.0dip" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="14.0dip">
+                <TextView android:textSize="13.0sp" android:textColor="#b3ffffff" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="生活指数" />
+                <GridLayout android:id="@id/lifeGrid" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="8.0dip" android:columnCount="2" />
+            </LinearLayout>
+            <TextView android:textSize="11.0sp" android:textColor="#66ffffff" android:gravity="center" android:id="@id/tvFooter" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="18.0dip" android:text="数据来源 Open-Meteo" />
+        </LinearLayout>
+    </ScrollView>
+</com.lumina.weather.ui.SwipeFrameLayout>

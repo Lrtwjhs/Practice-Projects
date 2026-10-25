@@ -1,0 +1,631 @@
+package com.lumina.weather;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.TypedValue;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.RotateAnimation;
+import android.widget.GridLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+import com.lumina.weather.api.WeatherApi;
+import com.lumina.weather.model.Models;
+import com.lumina.weather.store.Prefs;
+import com.lumina.weather.ui.HourlyChartView;
+import com.lumina.weather.ui.SkyView;
+import com.lumina.weather.ui.SunPathView;
+import com.lumina.weather.ui.SwipeFrameLayout;
+import com.lumina.weather.ui.TempBarView;
+import com.lumina.weather.ui.WeatherIconView;
+import com.lumina.weather.util.Locator;
+import com.lumina.weather.util.Lunar;
+import com.lumina.weather.util.Units;
+import com.lumina.weather.util.WCode;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.Locale;
+
+/* JADX INFO: loaded from: C:\Users\Admin\AppData\Local\Temp\yunjia_apk\classes.dex */
+public class MainActivity extends Activity {
+    private static final long FULL_MS = 1800000;
+    private static final int REQ_CITY = 1001;
+    private static final long TICK_MS = 21000;
+    private static final String[] WEEK_NAMES = {"周日", "周一", "周二", "周三", "周四", "周五", "周六"};
+    private ImageView btnRefresh;
+    private ArrayList<Models.City> cities;
+    private View content;
+    private LinearLayout dailyList;
+    private GridLayout detailGrid;
+    private HourlyChartView hourlyChart;
+    private WeatherIconView ivBigIcon;
+    private ImageView ivLocated;
+    private Models.Bundle lastBundle;
+    private GridLayout lifeGrid;
+    private SwipeFrameLayout root;
+    private SkyView sky;
+    private SunPathView sunPath;
+    private Locator locator;
+    private TextView tvAqi;
+    private TextView tvCity;
+    private TextView tvCond;
+    private TextView tvDate;
+    private TextView tvFeels;
+    private TextView tvFooter;
+    private TextView tvTemp;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private int index = 0;
+    private boolean loading = false;
+    private boolean softLoading = false;
+    private long lastFull = 0;
+    private long tickPauseUntil = 0;
+    private String lastDateLine = "";
+    private final Runnable ticker = new Runnable() { // from class: com.lumina.weather.MainActivity.1
+        @Override // java.lang.Runnable
+        public void run() {
+            MainActivity.this.tick();
+            MainActivity.this.ui.postDelayed(this, MainActivity.TICK_MS);
+        }
+    };
+
+    @Override // android.app.Activity
+    protected void onCreate(Bundle bundle) {
+        super.onCreate(bundle);
+        CrashGuard.install(this);
+        getWindow().getDecorView().setSystemUiVisibility(1280);
+        this.root = (SwipeFrameLayout) getLayoutInflater().inflate(R.layout.activity_main, (ViewGroup) null);
+        if (this.root != null) {
+            setContentView(this.root);
+            this.sky = (SkyView) findByType(this.root, SkyView.class);
+            this.hourlyChart = (HourlyChartView) findByType(this.root, HourlyChartView.class);
+            this.sunPath = (SunPathView) findByType(this.root, SunPathView.class);
+            this.ivBigIcon = (WeatherIconView) findByType(this.root, WeatherIconView.class);
+            this.content = findViewById(R.id.content);
+            this.tvCity = (TextView) findViewById(R.id.tvCity);
+            this.tvTemp = (TextView) findViewById(R.id.tvTemp);
+            this.tvCond = (TextView) findViewById(R.id.tvCond);
+            this.tvFeels = (TextView) findViewById(R.id.tvFeels);
+            this.tvAqi = (TextView) findViewById(R.id.tvAqi);
+            this.tvFooter = (TextView) findViewById(R.id.tvFooter);
+            this.tvDate = (TextView) findViewById(R.id.tvDate);
+            this.ivLocated = (ImageView) findViewById(R.id.ivLocated);
+            this.dailyList = (LinearLayout) findViewById(R.id.dailyList);
+            this.detailGrid = (GridLayout) findViewById(R.id.detailGrid);
+            this.lifeGrid = (GridLayout) findViewById(R.id.lifeGrid);
+            this.btnRefresh = (ImageView) findViewById(R.id.btnRefresh);
+            this.cities = Prefs.get(this).getCities();
+            this.index = Prefs.get(this).resolveIndex(this.cities);
+            updateDateLine();
+            findViewById(R.id.btnCity).setOnClickListener(new View.OnClickListener() { // from class: com.lumina.weather.MainActivity.2
+                @Override // android.view.View.OnClickListener
+                public void onClick(View view) {
+                    MainActivity.this.startActivityForResult(new Intent(MainActivity.this, (Class<?>) CityActivity.class), MainActivity.REQ_CITY);
+                }
+            });
+            this.btnRefresh.setOnClickListener(new View.OnClickListener() { // from class: com.lumina.weather.MainActivity.3
+                @Override // android.view.View.OnClickListener
+                public void onClick(View view) {
+                    MainActivity.this.refresh(true);
+                }
+            });
+            this.ivLocated.setOnClickListener(new View.OnClickListener() { // from class: com.lumina.weather.MainActivity.8
+                @Override // android.view.View.OnClickListener
+                public void onClick(View view) {
+                    MainActivity.this.locateHere();
+                }
+            });
+            if (this.root != null) {
+                this.root.setOnSwipeListener(new SwipeFrameLayout.OnSwipeListener() { // from class: com.lumina.weather.MainActivity.4
+                    @Override // com.lumina.weather.ui.SwipeFrameLayout.OnSwipeListener
+                    public void onSwipeLeft() {
+                        MainActivity.this.switchCity(1);
+                    }
+
+                    @Override // com.lumina.weather.ui.SwipeFrameLayout.OnSwipeListener
+                    public void onSwipeRight() {
+                        MainActivity.this.switchCity(-1);
+                    }
+                });
+            }
+            showCity();
+            return;
+        }
+        finish();
+    }
+
+    @Override // android.app.Activity
+    protected void onActivityResult(int i, int i2, Intent intent) {
+        if (i == REQ_CITY) {
+            this.cities = Prefs.get(this).getCities();
+            this.index = Prefs.get(this).resolveIndex(this.cities);
+            showCity();
+        }
+    }
+
+    @Override // android.app.Activity
+    protected void onResume() {
+        super.onResume();
+        this.ui.removeCallbacks(this.ticker);
+        this.ui.postDelayed(this.ticker, TICK_MS);
+    }
+
+    @Override // android.app.Activity
+    protected void onPause() {
+        super.onPause();
+        this.ui.removeCallbacks(this.ticker);
+        if (this.cities != null && !this.cities.isEmpty()) {
+            Prefs.get(this).setCurrentIndex(this.index);
+            Prefs.get(this).setCurrentKey(this.cities.get(this.index).key());
+        }
+    }
+
+    @Override // android.app.Activity
+    protected void onDestroy() {
+        if (this.locator != null) {
+            this.locator.stop();
+        }
+        this.ui.removeCallbacks(this.ticker);
+        super.onDestroy();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void switchCity(int i) {
+        if (this.cities.size() > 1) {
+            this.index = ((this.index + i) + this.cities.size()) % this.cities.size();
+            Prefs.get(this).setCurrentIndex(this.index);
+            Prefs.get(this).setCurrentKey(this.cities.get(this.index).key());
+            this.content.animate().alpha(0.0f).setDuration(140L).withEndAction(new Runnable() { // from class: com.lumina.weather.MainActivity.5
+                @Override // java.lang.Runnable
+                public void run() {
+                    MainActivity.this.showCity();
+                    MainActivity.this.content.animate().alpha(1.0f).setDuration(220L).start();
+                }
+            }).start();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void showCity() {
+        Models.City city = this.cities.get(this.index);
+        Models.Bundle bundleLoadWeatherCache = Prefs.get(this).loadWeatherCache(city.key());
+        if (bundleLoadWeatherCache != null) {
+            this.lastFull = bundleLoadWeatherCache.fetchTime;
+            render(bundleLoadWeatherCache);
+        } else {
+            this.tvCity.setText(displayName(city));
+            this.ivLocated.setVisibility(city.located ? 0 : 8);
+            this.tvTemp.setText("--°");
+            this.tvCond.setText("正在获取天气…");
+            this.tvFeels.setText("");
+            this.tvAqi.setVisibility(8);
+            spinRefresh();
+        }
+        refresh(false);
+    }
+
+    private void spinRefresh() {
+        RotateAnimation rotateAnimation = new RotateAnimation(0.0f, 360.0f, 1, 0.5f, 1, 0.5f);
+        rotateAnimation.setDuration(600L);
+        rotateAnimation.setRepeatCount(-1);
+        this.btnRefresh.startAnimation(rotateAnimation);
+    }
+
+    private String displayName(Models.City city) {
+        if (city == null) {
+            return "";
+        }
+        if (city.located) {
+            if (!city.detail.isEmpty()) {
+                return city.name + city.detail;
+            }
+            if (city.admin != null && city.admin.endsWith("市") && !city.admin.equals(city.name)) {
+                return city.admin + city.name;
+            }
+        }
+        return city.name;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void locateHere() {
+        if (this.locator == null) {
+            this.locator = new Locator(this, new Locator.Callback() { // from class: com.lumina.weather.MainActivity.9
+                @Override // com.lumina.weather.util.Locator.Callback
+                public void onProgress(String str) {
+                }
+
+                @Override // com.lumina.weather.util.Locator.Callback
+                public void onLocated(Models.City city) {
+                    MainActivity.this.applyLocated(city);
+                }
+
+                @Override // com.lumina.weather.util.Locator.Callback
+                public void onError(String str) {
+                    MainActivity.this.toast(str);
+                }
+            });
+        }
+        toast("定位中…");
+        this.locator.start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void applyLocated(final Models.City city) {
+        this.cities = Prefs.get(this).getCities();
+        int i = -1;
+        for (int i2 = 0; i2 < this.cities.size(); i2++) {
+            if (this.cities.get(i2).located) {
+                i = i2;
+                break;
+            }
+        }
+        int i3 = 0;
+        Models.City cityOld = null;
+        if (i >= 0) {
+            cityOld = this.cities.get(i);
+            this.cities.set(i, city);
+            i3 = i;
+        } else {
+            if (this.cities.size() >= Prefs.MAX_CITIES) {
+                toast("已满 " + Prefs.MAX_CITIES + " 个城市，请先删除一个");
+                return;
+            }
+            this.cities.add(1, city);
+            i3 = 1;
+        }
+        Prefs prefs = Prefs.get(this);
+        prefs.saveCities(this.cities);
+        prefs.setCurrentIndex(i3);
+        prefs.setCurrentKey(city.key());
+        if (cityOld != null && !cityOld.key().equals(city.key())) {
+            prefs.clearWeatherCache(cityOld.key());
+        }
+        this.index = i3;
+        this.lastBundle = null;
+        this.lastFull = 0L;
+        this.tickPauseUntil = 0L;
+        this.content.animate().alpha(0.0f).setDuration(140L).withEndAction(new Runnable() { // from class: com.lumina.weather.MainActivity.10
+            @Override // java.lang.Runnable
+            public void run() {
+                MainActivity.this.showCity();
+                MainActivity.this.content.animate().alpha(1.0f).setDuration(220L).start();
+            }
+        }).start();
+        toast("已定位到 " + displayName(city));
+    }
+
+    @Override // android.app.Activity
+    public void onRequestPermissionsResult(int i, String[] strArr, int[] iArr) {
+        if (this.locator == null || !this.locator.onRequestPermissionsResult(i, iArr)) {
+            super.onRequestPermissionsResult(i, strArr, iArr);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void refresh(boolean z) {
+        if (!this.loading) {
+            final Models.City city = this.cities.get(this.index);
+            this.loading = true;
+            if (z) {
+                spinRefresh();
+            }
+            new Thread(new Runnable() { // from class: com.lumina.weather.MainActivity.6
+                @Override // java.lang.Runnable
+                public void run() {
+                    try {
+                        final Models.Bundle bundleFetch = WeatherApi.fetch(city);
+                        Prefs.get(MainActivity.this).saveWeatherCache(city.key(), bundleFetch);
+                        MainActivity.this.ui.post(new Runnable() { // from class: com.lumina.weather.MainActivity.6.1
+                            @Override // java.lang.Runnable
+                            public void run() {
+                                MainActivity.this.loading = false;
+                                MainActivity.this.lastFull = System.currentTimeMillis();
+                                MainActivity.this.tickPauseUntil = System.currentTimeMillis() + 21000;
+                                MainActivity.this.btnRefresh.clearAnimation();
+                                if (((Models.City) MainActivity.this.cities.get(MainActivity.this.index)).key().equals(city.key())) {
+                                    MainActivity.this.render(bundleFetch);
+                                }
+                            }
+                        });
+                    } catch (Exception e) {
+                        MainActivity.this.ui.post(new Runnable() { // from class: com.lumina.weather.MainActivity.6.2
+                            @Override // java.lang.Runnable
+                            public void run() {
+                                MainActivity.this.loading = false;
+                                MainActivity.this.lastFull = System.currentTimeMillis();
+                                MainActivity.this.btnRefresh.clearAnimation();
+                                if (Prefs.get(MainActivity.this).loadWeatherCache(city.key()) == null) {
+                                    MainActivity.this.toast("网络异常，无法获取天气数据");
+                                } else {
+                                    MainActivity.this.toast("网络异常，显示缓存数据");
+                                }
+                            }
+                        });
+                    }
+                }
+            }).start();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void tick() {
+        if (!isFinishing() && this.cities != null && !this.cities.isEmpty()) {
+            updateDateLine();
+            long jCurrentTimeMillis = System.currentTimeMillis();
+            if (jCurrentTimeMillis >= this.tickPauseUntil && !this.loading && !this.softLoading) {
+                if (this.lastBundle != null && jCurrentTimeMillis - this.lastFull <= FULL_MS) {
+                    softRefresh(this.cities.get(this.index));
+                } else {
+                    refresh(false);
+                }
+            }
+        }
+    }
+
+    private void softRefresh(final Models.City city) {
+        if (!this.softLoading) {
+            this.softLoading = true;
+            new Thread(new Runnable() { // from class: com.lumina.weather.MainActivity.7
+                @Override // java.lang.Runnable
+                public void run() {
+                    try {
+                        final Models.Current currentFetchCurrent = WeatherApi.fetchCurrent(city);
+                        MainActivity.this.ui.post(new Runnable() { // from class: com.lumina.weather.MainActivity.7.1
+                            @Override // java.lang.Runnable
+                            public void run() {
+                                MainActivity.this.softLoading = false;
+                                if (!currentFetchCurrent.time.isEmpty() && ((Models.City) MainActivity.this.cities.get(MainActivity.this.index)).key().equals(city.key())) {
+                                    if (MainActivity.this.lastBundle == null) {
+                                        MainActivity.this.refresh(false);
+                                        return;
+                                    }
+                                    if (currentFetchCurrent.visibility <= 0.0d) {
+                                        currentFetchCurrent.visibility = MainActivity.this.lastBundle.current.visibility;
+                                    }
+                                    boolean zSameCurrent = MainActivity.this.sameCurrent(MainActivity.this.lastBundle.current, currentFetchCurrent);
+                                    MainActivity.this.lastBundle.current = currentFetchCurrent;
+                                    MainActivity.this.lastBundle.fetchTime = System.currentTimeMillis();
+                                    if (zSameCurrent) {
+                                        MainActivity.this.updateFooter(MainActivity.this.lastBundle.fetchTime);
+                                    } else {
+                                        MainActivity.this.renderHeader(MainActivity.this.lastBundle);
+                                        MainActivity.this.renderDetails(MainActivity.this.lastBundle);
+                                    }
+                                }
+                            }
+                        });
+                    } catch (Exception e) {
+                        MainActivity.this.ui.post(new Runnable() { // from class: com.lumina.weather.MainActivity.7.2
+                            @Override // java.lang.Runnable
+                            public void run() {
+                                MainActivity.this.softLoading = false;
+                                MainActivity.this.tickPauseUntil = System.currentTimeMillis() + 30000;
+                            }
+                        });
+                    }
+                }
+            }).start();
+        }
+    }
+
+    /* JADX WARN: Multi-variable type inference failed */
+    private static <T extends View> T findByType(View view, Class<T> cls) {
+        if (view == null) {
+            return null;
+        }
+        if (!cls.isInstance(view)) {
+            if (view instanceof ViewGroup) {
+                ViewGroup viewGroup = (ViewGroup) view;
+                for (int i = 0; i < viewGroup.getChildCount(); i++) {
+                    T t = (T) findByType(viewGroup.getChildAt(i), cls);
+                    if (t != null) {
+                        return t;
+                    }
+                }
+            }
+            return null;
+        }
+        return (T) view;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void render(Models.Bundle bundle) {
+        this.lastBundle = bundle;
+        renderHeader(bundle);
+        if (this.hourlyChart != null) {
+            this.hourlyChart.setHours(bundle.hours, bundle.current.isDay);
+        }
+        renderDaily(bundle);
+        renderDetails(bundle);
+        renderSun(bundle);
+        renderLife(bundle);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public boolean sameCurrent(Models.Current current, Models.Current current2) {
+        return current != null && current2 != null && Math.round(current.temp) == Math.round(current2.temp) && Math.round(current.feelsLike) == Math.round(current2.feelsLike) && current.humidity == current2.humidity && Math.round(current.pressure) == Math.round(current2.pressure) && Math.round(current.cloudCover) == Math.round(current2.cloudCover) && Math.round(current.windSpeed) == Math.round(current2.windSpeed) && current.windDir == current2.windDir && current.weatherCode == current2.weatherCode && current.isDay == current2.isDay;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void updateFooter(long j) {
+        this.tvFooter.setText("数据来源 Open-Meteo · 更新于 " + new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date(j)) + " · 左右滑动切换城市");
+    }
+
+    private void updateDateLine() {
+        Date date = new Date();
+        Calendar calendar = Calendar.getInstance();
+        String str = calendar.get(1) + "年" + (calendar.get(2) + 1) + "月" + calendar.get(5) + "日 " + WEEK_NAMES[calendar.get(7) - 1] + " · " + Lunar.text(date);
+        if (!str.equals(this.lastDateLine)) {
+            this.lastDateLine = str;
+            this.tvDate.setText(str);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void renderHeader(Models.Bundle bundle) {
+        Models.Current current = bundle.current;
+        int iType = WCode.type(current.weatherCode);
+        if (this.sky != null) {
+            this.sky.setWeather(iType, current.isDay);
+        }
+        this.tvCity.setText(displayName(bundle.city));
+        this.ivLocated.setVisibility(bundle.city.located ? 0 : 8);
+        this.tvTemp.setText(Math.round(current.temp) + "°");
+        String str = "";
+        if (!bundle.days.isEmpty()) {
+            Models.Daily daily = bundle.days.get(0);
+            str = "  ↑" + Math.round(daily.tMax) + "° ↓" + Math.round(daily.tMin) + "°";
+        }
+        this.tvCond.setText(WCode.text(current.weatherCode) + str);
+        this.tvFeels.setText("体感 " + Math.round(current.feelsLike) + "° · " + Units.windDir(current.windDir) + " " + Units.windLevel(current.windSpeed));
+        if (this.ivBigIcon != null) {
+            this.ivBigIcon.setIcon(iType, current.isDay, true);
+        }
+        if (bundle.aqi.usAqi >= 0.0d) {
+            this.tvAqi.setVisibility(0);
+            int iAqiColor = Units.aqiColor(bundle.aqi.usAqi);
+            this.tvAqi.setText("AQI " + Math.round(bundle.aqi.usAqi) + " · " + Units.aqiText(bundle.aqi.usAqi));
+            GradientDrawable gradientDrawable = new GradientDrawable();
+            gradientDrawable.setCornerRadius(dp(12.0f));
+            gradientDrawable.setColor(Color.argb(60, Color.red(iAqiColor), Color.green(iAqiColor), Color.blue(iAqiColor)));
+            gradientDrawable.setStroke((int) dp(1.0f), iAqiColor);
+            this.tvAqi.setBackground(gradientDrawable);
+        } else {
+            this.tvAqi.setVisibility(8);
+        }
+        updateFooter(bundle.fetchTime);
+    }
+
+    private void renderDaily(Models.Bundle bundle) {
+        this.dailyList.removeAllViews();
+        if (!bundle.days.isEmpty()) {
+            double dMin = Double.MAX_VALUE;
+            double dMax = -1.7976931348623157E308d;
+            for (Models.Daily daily : bundle.days) {
+                dMin = Math.min(dMin, daily.tMin);
+                dMax = Math.max(dMax, daily.tMax);
+            }
+            String str = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
+            LayoutInflater layoutInflaterFrom = LayoutInflater.from(this);
+            int i = 0;
+            while (true) {
+                int i2 = i;
+                if (i2 < bundle.days.size()) {
+                    Models.Daily daily2 = bundle.days.get(i2);
+                    View viewInflate = layoutInflaterFrom.inflate(R.layout.item_daily, (ViewGroup) this.dailyList, false);
+                    TextView textView = (TextView) viewInflate.findViewById(R.id.tvDate);
+                    TextView textView2 = (TextView) viewInflate.findViewById(R.id.tvCond);
+                    TextView textView3 = (TextView) viewInflate.findViewById(R.id.tvMin);
+                    TextView textView4 = (TextView) viewInflate.findViewById(R.id.tvMax);
+                    WeatherIconView weatherIconView = (WeatherIconView) viewInflate.findViewById(R.id.ivIcon);
+                    TempBarView tempBarView = (TempBarView) viewInflate.findViewById(R.id.tempBar);
+                    textView.setText(dayLabel(daily2.date, str, i2));
+                    textView2.setText(WCode.text(daily2.code));
+                    textView3.setText(Math.round(daily2.tMin) + "°");
+                    textView4.setText(Math.round(daily2.tMax) + "°");
+                    weatherIconView.setIcon(WCode.type(daily2.code), true, false);
+                    tempBarView.setData(daily2.tMin, daily2.tMax, dMin, dMax);
+                    this.dailyList.addView(viewInflate);
+                    i = i2 + 1;
+                } else {
+                    return;
+                }
+            }
+        }
+    }
+
+    private String dayLabel(String str, String str2, int i) {
+        if (str.equals(str2)) {
+            return "今天";
+        }
+        if (i == 1) {
+            return "明天";
+        }
+        try {
+            Date date = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).parse(str);
+            String str3 = new SimpleDateFormat("E", Locale.CHINESE).format(date);
+            String str4 = new SimpleDateFormat("M/d", Locale.getDefault()).format(date);
+            return i < 7 ? str3 + " " + str4 : str4;
+        } catch (Exception e) {
+            return str;
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void renderDetails(Models.Bundle bundle) {
+        this.detailGrid.removeAllViews();
+        String[][] strArr = new String[6][];
+        strArr[0] = new String[]{"湿度", bundle.current.humidity + "%"};
+        strArr[1] = new String[]{"体感温度", Math.round(bundle.current.feelsLike) + "°"};
+        strArr[2] = new String[]{"气压", Math.round(bundle.current.pressure) + " hPa"};
+        String[] strArr2 = new String[2];
+        strArr2[0] = "能见度";
+        strArr2[1] = bundle.current.visibility > 0.0d ? String.format(Locale.getDefault(), "%.1f km", Double.valueOf(bundle.current.visibility)) : "--";
+        strArr[3] = strArr2;
+        strArr[4] = new String[]{"云量", Math.round(bundle.current.cloudCover) + "%"};
+        strArr[5] = new String[]{"风", Units.windDir(bundle.current.windDir) + " " + Units.windLevel(bundle.current.windSpeed)};
+        for (String[] strArr3 : strArr) {
+            this.detailGrid.addView(makeGridItem(strArr3[0], strArr3[1]));
+        }
+    }
+
+    private void renderSun(Models.Bundle bundle) {
+        if (this.sunPath != null && !bundle.days.isEmpty()) {
+            Models.Daily daily = bundle.days.get(0);
+            this.sunPath.setData(daily.sunrise, daily.sunset, bundle.current.time);
+        }
+    }
+
+    private void renderLife(Models.Bundle bundle) {
+        this.lifeGrid.removeAllViews();
+        Models.Daily daily = bundle.days.isEmpty() ? new Models.Daily() : bundle.days.get(0);
+        String[][] strArr = {new String[]{"穿衣", Units.dressIndex(bundle.current.temp)}, new String[]{"紫外线", Units.uvIndex(daily.uvMax)}, new String[]{"洗车", Units.carWashIndex(daily.precipProbMax, daily.code)}, new String[]{"运动", Units.sportIndex(bundle.current.weatherCode, bundle.aqi.usAqi, bundle.current.temp)}, new String[]{"感冒", Units.coldIndex(daily.tMax, daily.tMin)}, new String[]{"舒适度", Units.comfortIndex(bundle.current.temp, bundle.current.humidity)}};
+        for (String[] strArr2 : strArr) {
+            this.lifeGrid.addView(makeGridItem(strArr2[0], strArr2[1]));
+        }
+    }
+
+    private View makeGridItem(String str, String str2) {
+        LinearLayout linearLayout = new LinearLayout(this);
+        linearLayout.setOrientation(1);
+        int iDp = (int) dp(8.0f);
+        linearLayout.setPadding(0, iDp, 0, iDp);
+        TextView textView = new TextView(this);
+        textView.setText(str);
+        textView.setTextSize(2, 12.0f);
+        textView.setTextColor(Color.argb(150, 255, 255, 255));
+        linearLayout.addView(textView);
+        TextView textView2 = new TextView(this);
+        textView2.setText(str2);
+        textView2.setTextSize(2, 16.0f);
+        textView2.setTextColor(-1);
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-2, -2);
+        layoutParams.topMargin = (int) dp(2.0f);
+        textView2.setLayoutParams(layoutParams);
+        linearLayout.addView(textView2);
+        GridLayout.LayoutParams layoutParams2 = new GridLayout.LayoutParams();
+        layoutParams2.width = 0;
+        layoutParams2.columnSpec = GridLayout.spec(Integer.MIN_VALUE, 1.0f);
+        layoutParams2.bottomMargin = (int) dp(4.0f);
+        linearLayout.setLayoutParams(layoutParams2);
+        return linearLayout;
+    }
+
+    private float dp(float f) {
+        return TypedValue.applyDimension(1, f, getResources().getDisplayMetrics());
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void toast(String str) {
+        Toast.makeText(this, str, 0).show();
+    }
+}

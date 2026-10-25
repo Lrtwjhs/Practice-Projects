@@ -1,0 +1,16 @@
+# 构建产物
+build/
+out/
+*.apk
+*.idsig
+*.dex
+*.jar
+*.class
+
+# 签名
+*.keystore
+*.jks
+
+# IDE
+.idea/
+*.iml

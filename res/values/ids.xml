@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="btnBack" />
+    <item type="id" name="etSearch" />
+    <item type="id" name="locateRow" />
+    <item type="id" name="tvLocate" />
+    <item type="id" name="tvSearchHeader" />
+    <item type="id" name="searchList" />
+    <item type="id" name="tvMyHeader" />
+    <item type="id" name="cityList" />
+    <item type="id" name="root" />
+    <item type="id" name="sky" />
+    <item type="id" name="scroller" />
+    <item type="id" name="content" />
+    <item type="id" name="ivLocated" />
+    <item type="id" name="tvCity" />
+    <item type="id" name="btnCity" />
+    <item type="id" name="btnRefresh" />
+    <item type="id" name="tvTemp" />
+    <item type="id" name="tvCond" />
+    <item type="id" name="tvFeels" />
+    <item type="id" name="ivBigIcon" />
+    <item type="id" name="tvDate" />
+    <item type="id" name="tvAqi" />
+    <item type="id" name="hourlyChart" />
+    <item type="id" name="dailyList" />
+    <item type="id" name="detailGrid" />
+    <item type="id" name="sunPath" />
+    <item type="id" name="lifeGrid" />
+    <item type="id" name="tvFooter" />
+    <item type="id" name="ivPin" />
+    <item type="id" name="tvName" />
+    <item type="id" name="tvSub" />
+    <item type="id" name="btnDelete" />
+    <item type="id" name="ivIcon" />
+    <item type="id" name="tvMin" />
+    <item type="id" name="tempBar" />
+    <item type="id" name="tvMax" />
+</resources>

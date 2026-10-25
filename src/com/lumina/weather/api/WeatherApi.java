@@ -118,7 +118,7 @@ public class WeatherApi {
                 if (jSONObjectOptJSONObject != null) {
                     int iOptInt = jSONObjectOptJSONObject.optInt("adminLevel", 0);
                     String strOptString = jSONObjectOptJSONObject.optString("name", "");
-                    if (iOptInt >= 4 && !strOptString.isEmpty() && !strOptString.equals(str) && !"中国".equals(strOptString) && !"中华人民共和国".equals(strOptString) && isDistrictName(strOptString)) {
+                    if (iOptInt >= 4 && !strOptString.isEmpty() && !strOptString.equals(str) && !"中国".equals(strOptString) && !"中华人民共和国".equals(strOptString) && isDistrictName(strOptString) && !strOptString.equals(strArr[0]) && !strOptString.equals(strArr[1]) && !strOptString.equals(strArr[2])) {
                         for (int i2 = 0; i2 < 3; i2++) {
                             if (iOptInt > iArr[i2]) {
                                 for (int i3 = 2; i3 > i2; i3--) {

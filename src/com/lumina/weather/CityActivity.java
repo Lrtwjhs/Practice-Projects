@@ -462,7 +462,12 @@ public class CityActivity extends Activity {
                                 CityActivity.this.cities.set(i, cityReverseGeocode);
                                 i2 = i;
                             } else {
-                                CityActivity.this.cities.add(0, cityReverseGeocode);
+                                if (CityActivity.this.cities.size() >= Prefs.MAX_CITIES) {
+                                    CityActivity.this.toast("已满 " + Prefs.MAX_CITIES + " 个城市，请先删除一个");
+                                    return;
+                                }
+                                CityActivity.this.cities.add(1, cityReverseGeocode);
+                                i2 = 1;
                             }
                             Prefs prefs = Prefs.get(CityActivity.this);
                             prefs.saveCities(CityActivity.this.cities);

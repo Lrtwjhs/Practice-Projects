@@ -202,6 +202,8 @@ public class MainActivity extends Activity {
             this.lastFull = bundleLoadWeatherCache.fetchTime;
             render(bundleLoadWeatherCache);
         } else {
+            this.lastBundle = null;
+            this.lastFull = 0L;
             this.tvCity.setText(displayName(city));
             this.ivLocated.setVisibility(city.located ? 0 : 8);
             this.tvTemp.setText("--°");
@@ -245,6 +247,9 @@ public class MainActivity extends Activity {
 
                 @Override // com.lumina.weather.util.Locator.Callback
                 public void onLocated(Models.City city) {
+                    if (MainActivity.this.isFinishing()) {
+                        return;
+                    }
                     MainActivity.this.endLocateUi();
                     MainActivity.this.applyLocated(city);
                 }
@@ -344,6 +349,8 @@ public class MainActivity extends Activity {
                                 MainActivity.this.btnRefresh.clearAnimation();
                                 if (((Models.City) MainActivity.this.cities.get(MainActivity.this.index)).key().equals(city.key())) {
                                     MainActivity.this.render(bundleFetch);
+                                } else {
+                                    MainActivity.this.refresh(false);
                                 }
                             }
                         });
@@ -356,6 +363,10 @@ public class MainActivity extends Activity {
                                 MainActivity.this.btnRefresh.clearAnimation();
                                 if (Prefs.get(MainActivity.this).loadWeatherCache(city.key()) == null) {
                                     MainActivity.this.toast("网络异常，无法获取天气数据");
+                                    if (((Models.City) MainActivity.this.cities.get(MainActivity.this.index)).key().equals(city.key())) {
+                                        MainActivity.this.tvCond.setText("获取失败，请检查网络");
+                                        MainActivity.this.tvAqi.setVisibility(8);
+                                    }
                                 } else {
                                     MainActivity.this.toast("网络异常，显示缓存数据");
                                 }

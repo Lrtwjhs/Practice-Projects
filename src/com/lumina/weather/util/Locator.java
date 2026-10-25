@@ -123,7 +123,6 @@ public class Locator {
     }
 
     private void deliver(Location location) {
-        this.running = false;
         stopUpdates();
         if (this.timeoutTask != null) {
             this.ui.removeCallbacks(this.timeoutTask);
@@ -140,6 +139,7 @@ public class Locator {
                     Locator.this.ui.post(new Runnable() { // from class: com.lumina.weather.util.Locator.2.1
                         @Override // java.lang.Runnable
                         public void run() {
+                            Locator.this.running = false;
                             Locator.this.callback.onLocated(cityReverseGeocode);
                         }
                     });
@@ -147,6 +147,7 @@ public class Locator {
                     Locator.this.ui.post(new Runnable() { // from class: com.lumina.weather.util.Locator.2.2
                         @Override // java.lang.Runnable
                         public void run() {
+                            Locator.this.running = false;
                             Locator.this.callback.onError("定位解析失败，请重试");
                         }
                     });

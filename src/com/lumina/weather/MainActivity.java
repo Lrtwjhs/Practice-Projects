@@ -245,17 +245,26 @@ public class MainActivity extends Activity {
 
                 @Override // com.lumina.weather.util.Locator.Callback
                 public void onLocated(Models.City city) {
+                    MainActivity.this.endLocateUi();
                     MainActivity.this.applyLocated(city);
                 }
 
                 @Override // com.lumina.weather.util.Locator.Callback
                 public void onError(String str) {
+                    MainActivity.this.endLocateUi();
                     MainActivity.this.toast(str);
                 }
             });
         }
-        toast("定位中…");
+        // 定位期间只在页面内提示，不弹 Toast（避免占住 Toast 队列，导致成功提示延迟）
+        spinRefresh();
+        this.ivLocated.setAlpha(0.4f);
         this.locator.start();
+    }
+
+    private void endLocateUi() {
+        this.ivLocated.setAlpha(1.0f);
+        this.btnRefresh.clearAnimation();
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -293,11 +302,13 @@ public class MainActivity extends Activity {
         this.lastBundle = null;
         this.lastFull = 0L;
         this.tickPauseUntil = 0L;
-        this.content.animate().alpha(0.0f).setDuration(140L).withEndAction(new Runnable() { // from class: com.lumina.weather.MainActivity.10
+        // 先落数据、再闪一次：保证"闪"与"已定位"同时发生
+        this.btnRefresh.clearAnimation();
+        showCity();
+        this.content.animate().alpha(0.35f).setDuration(90L).withEndAction(new Runnable() { // from class: com.lumina.weather.MainActivity.10
             @Override // java.lang.Runnable
             public void run() {
-                MainActivity.this.showCity();
-                MainActivity.this.content.animate().alpha(1.0f).setDuration(220L).start();
+                MainActivity.this.content.animate().alpha(1.0f).setDuration(180L).start();
             }
         }).start();
         toast("已定位到 " + displayName(city));

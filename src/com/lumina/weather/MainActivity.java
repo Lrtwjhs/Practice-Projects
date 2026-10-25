@@ -210,6 +210,12 @@ public class MainActivity extends Activity {
             this.tvCond.setText("正在获取天气…");
             this.tvFeels.setText("");
             this.tvAqi.setVisibility(8);
+            this.dailyList.removeAllViews();
+            this.detailGrid.removeAllViews();
+            this.lifeGrid.removeAllViews();
+            if (this.hourlyChart != null) {
+                this.hourlyChart.setHours(null, true);
+            }
             spinRefresh();
         }
         refresh(false);

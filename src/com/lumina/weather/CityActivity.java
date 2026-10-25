@@ -1,9 +1,6 @@
 package com.lumina.weather;
 
 import android.app.Activity;
-import android.location.Location;
-import android.location.LocationListener;
-import android.location.LocationManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -20,21 +17,15 @@ import android.widget.Toast;
 import com.lumina.weather.api.WeatherApi;
 import com.lumina.weather.model.Models;
 import com.lumina.weather.store.Prefs;
+import com.lumina.weather.util.Locator;
 import java.util.ArrayList;
 import java.util.Iterator;
 
 /* JADX INFO: loaded from: C:\Users\Admin\AppData\Local\Temp\yunjia_apk\classes.dex */
 public class CityActivity extends Activity {
-    private static final int REQ_LOC = 2001;
-    private static final long LOCATE_TIMEOUT_MS = 3000L;
-    private static final long CACHE_MAX_AGE_MS = 300000L;
-    private static final float CACHE_ACCURACY_M = 200.0f;
-    private static final float ACCEPT_ACCURACY_M = 500.0f;
     private ArrayList<Models.City> cities;
     private LinearLayout cityList;
     private EditText etSearch;
-    private LocationManager lm;
-    private LocationListener locListener;
     private Runnable pendingSearch;
     private LinearLayout searchList;
     private TextView tvLocate;
@@ -42,9 +33,7 @@ public class CityActivity extends Activity {
     private TextView tvSearchHeader;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Handler debounce = new Handler(Looper.getMainLooper());
-    private Location bestFix;
-    private Runnable timeoutTask;
-    private boolean locating = false;
+    private Locator locator;
 
     @Override // android.app.Activity
     protected void onCreate(Bundle bundle) {
@@ -273,223 +262,73 @@ public class CityActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void locate() {
-        if (!this.locating) {
-            if (checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") != 0) {
-                requestPermissions(new String[]{"android.permission.ACCESS_FINE_LOCATION"}, REQ_LOC);
-            } else {
-                doLocate();
+        if (this.locator == null) {
+            this.locator = new Locator(this, new Locator.Callback() { // from class: com.lumina.weather.CityActivity.9
+                @Override // com.lumina.weather.util.Locator.Callback
+                public void onProgress(String str) {
+                    CityActivity.this.tvLocate.setText(str);
+                }
+
+                @Override // com.lumina.weather.util.Locator.Callback
+                public void onLocated(Models.City city) {
+                    CityActivity.this.tvLocate.setText("定位到我的位置");
+                    CityActivity.this.saveLocated(city);
+                }
+
+                @Override // com.lumina.weather.util.Locator.Callback
+                public void onError(String str) {
+                    CityActivity.this.tvLocate.setText("定位到我的位置");
+                    CityActivity.this.toast(str);
+                }
+            });
+        }
+        this.locator.start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void saveLocated(Models.City city) {
+        int i = -1;
+        for (int i2 = 0; i2 < this.cities.size(); i2++) {
+            if (this.cities.get(i2).located) {
+                i = i2;
+                break;
             }
         }
+        int i3 = 0;
+        if (i >= 0) {
+            this.cities.set(i, city);
+            i3 = i;
+        } else {
+            if (this.cities.size() >= Prefs.MAX_CITIES) {
+                toast("已满 " + Prefs.MAX_CITIES + " 个城市，请先删除一个");
+                return;
+            }
+            this.cities.add(1, city);
+            i3 = 1;
+        }
+        Prefs prefs = Prefs.get(this);
+        prefs.saveCities(this.cities);
+        prefs.setCurrentIndex(i3);
+        prefs.setCurrentKey(city.key());
+        toast("已定位到 " + (city.detail.isEmpty() ? city.name : city.name + city.detail));
+        setResult(-1);
+        finish();
     }
 
     @Override // android.app.Activity
     public void onRequestPermissionsResult(int i, String[] strArr, int[] iArr) {
-        if (i == REQ_LOC) {
-            if (strArr.length <= 0 || iArr.length <= 0 || iArr[0] != 0) {
-                toast("未授予定位权限");
-            } else {
-                doLocate();
-            }
-        }
-    }
-
-    private void doLocate() {
-        if (this.locating) {
-            return;
-        }
-        this.locating = true;
-        this.bestFix = null;
-        this.tvLocate.setText("定位中…");
-        if (this.lm == null) {
-            this.lm = (LocationManager) getSystemService("location");
-        }
-        // 多源融合：先取所有 provider 的最近定位（network/fused 优先），选精度最好的
-        Location cached = bestLastKnown(CACHE_MAX_AGE_MS, 1000.0f);
-        if (cached != null && cached.getAccuracy() > 0.0f && cached.getAccuracy() <= CACHE_ACCURACY_M) {
-            reverseAndSave(cached);
-            return;
-        }
-        this.bestFix = cached;
-        // 同时监听全部可用 provider（GNSS 侧 GPS/北斗/GLONASS/Galileo 由系统统一输出）
-        if (!requestFusion()) {
-            if (this.bestFix != null) {
-                reverseAndSave(this.bestFix);
-                return;
-            }
-            this.locating = false;
-            this.tvLocate.setText("定位到我的位置");
-            toast("定位不可用，请检查系统定位开关");
-            return;
-        }
-        this.timeoutTask = new Runnable() { // from class: com.lumina.weather.CityActivity.9
-            @Override // java.lang.Runnable
-            public void run() {
-                CityActivity.this.finishLocate();
-            }
-        };
-        this.ui.postDelayed(this.timeoutTask, LOCATE_TIMEOUT_MS);
-    }
-
-    /* JADX INFO: Access modifiers changed from: private */
-    public void finishLocate() {
-        if (!this.locating) {
-            return;
-        }
-        if (this.timeoutTask != null) {
-            this.ui.removeCallbacks(this.timeoutTask);
-            this.timeoutTask = null;
-        }
-        stopUpdates();
-        if (this.bestFix != null) {
-            reverseAndSave(this.bestFix);
-            return;
-        }
-        this.locating = false;
-        this.tvLocate.setText("定位到我的位置");
-        toast("3 秒内未获取到定位，请到开阔处或开启 GPS 后重试");
-    }
-
-    /* JADX INFO: Access modifiers changed from: private */
-    public Location bestLastKnown(long j, float f) {
-        if (this.lm == null) {
-            this.lm = (LocationManager) getSystemService("location");
-        }
-        Location location = null;
-        long jCurrentTimeMillis = System.currentTimeMillis();
-        for (String str : new String[]{"network", "fused", "passive", "gps"}) {
-            try {
-                Location lastKnownLocation = this.lm.getLastKnownLocation(str);
-                if (lastKnownLocation != null && jCurrentTimeMillis - lastKnownLocation.getTime() <= j && (f <= 0.0f || lastKnownLocation.getAccuracy() <= f) && (location == null || lastKnownLocation.getAccuracy() < location.getAccuracy())) {
-                    location = lastKnownLocation;
-                }
-            } catch (Exception e) {
-            }
-        }
-        return location;
-    }
-
-    private boolean requestFusion() {
-        this.locListener = new LocationListener() { // from class: com.lumina.weather.CityActivity.10
-            @Override // android.location.LocationListener
-            public void onLocationChanged(Location location) {
-                if (location == null) {
-                    return;
-                }
-                float accuracy = location.getAccuracy();
-                if (CityActivity.this.bestFix == null || accuracy < CityActivity.this.bestFix.getAccuracy()) {
-                    CityActivity.this.bestFix = location;
-                }
-                if (accuracy > 0.0f) {
-                    CityActivity.this.tvLocate.setText("定位中… 精度 " + Math.round(accuracy) + "m");
-                }
-                if (accuracy > 0.0f && accuracy <= ACCEPT_ACCURACY_M) {
-                    CityActivity.this.finishLocate();
-                }
-            }
-
-            @Override // android.location.LocationListener
-            public void onStatusChanged(String str, int i, Bundle bundle) {
-            }
-
-            @Override // android.location.LocationListener
-            public void onProviderEnabled(String str) {
-            }
-
-            @Override // android.location.LocationListener
-            public void onProviderDisabled(String str) {
-            }
-        };
-        boolean z = false;
-        for (String str : new String[]{"network", "fused", "passive", "gps"}) {
-            try {
-                if (this.lm.isProviderEnabled(str)) {
-                    this.lm.requestLocationUpdates(str, 0L, 0.0f, this.locListener, Looper.getMainLooper());
-                    z = true;
-                }
-            } catch (Exception e) {
-            }
-        }
-        return z;
-    }
-
-    /* JADX INFO: Access modifiers changed from: private */
-    public void stopUpdates() {
-        if (this.lm != null && this.locListener != null) {
-            try {
-                this.lm.removeUpdates(this.locListener);
-            } catch (Exception e) {
-            }
-            this.locListener = null;
+        if (this.locator == null || !this.locator.onRequestPermissionsResult(i, iArr)) {
+            super.onRequestPermissionsResult(i, strArr, iArr);
         }
     }
 
     @Override // android.app.Activity
     protected void onDestroy() {
+        if (this.locator != null) {
+            this.locator.stop();
+        }
         this.ui.removeCallbacksAndMessages(null);
-        stopUpdates();
         super.onDestroy();
-    }
-
-    /* JADX INFO: Access modifiers changed from: private */
-    public void reverseAndSave(final Location location) {
-        this.tvLocate.setText("解析地名…");
-        new Thread(new Runnable() { // from class: com.lumina.weather.CityActivity.11
-            @Override // java.lang.Runnable
-            public void run() {
-                try {
-                    final Models.City cityReverseGeocode = WeatherApi.reverseGeocode(location.getLatitude(), location.getLongitude());
-                    CityActivity.this.ui.post(new Runnable() { // from class: com.lumina.weather.CityActivity.11.1
-                        @Override // java.lang.Runnable
-                        public void run() {
-                            int i;
-                            int i2 = 0;
-                            CityActivity.this.locating = false;
-                            CityActivity.this.tvLocate.setText("定位到我的位置");
-                            int i3 = 0;
-                            while (true) {
-                                if (i3 >= CityActivity.this.cities.size()) {
-                                    i = -1;
-                                    break;
-                                } else {
-                                    if (((Models.City) CityActivity.this.cities.get(i3)).located) {
-                                        i = i3;
-                                        break;
-                                    }
-                                    i3++;
-                                }
-                            }
-                            if (i >= 0) {
-                                CityActivity.this.cities.set(i, cityReverseGeocode);
-                                i2 = i;
-                            } else {
-                                if (CityActivity.this.cities.size() >= Prefs.MAX_CITIES) {
-                                    CityActivity.this.toast("已满 " + Prefs.MAX_CITIES + " 个城市，请先删除一个");
-                                    return;
-                                }
-                                CityActivity.this.cities.add(1, cityReverseGeocode);
-                                i2 = 1;
-                            }
-                            Prefs prefs = Prefs.get(CityActivity.this);
-                            prefs.saveCities(CityActivity.this.cities);
-                            prefs.setCurrentIndex(i2);
-                            prefs.setCurrentKey(cityReverseGeocode.key());
-                            CityActivity.this.toast("已定位到 " + cityReverseGeocode.name);
-                            CityActivity.this.setResult(-1);
-                            CityActivity.this.finish();
-                        }
-                    });
-                } catch (Exception e) {
-                    CityActivity.this.ui.post(new Runnable() { // from class: com.lumina.weather.CityActivity.11.2
-                        @Override // java.lang.Runnable
-                        public void run() {
-                            CityActivity.this.locating = false;
-                            CityActivity.this.tvLocate.setText("定位到我的位置");
-                            CityActivity.this.toast("定位解析失败，请重试");
-                        }
-                    });
-                }
-            }
-        }).start();
     }
 
     /* JADX INFO: Access modifiers changed from: private */

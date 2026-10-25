@@ -83,7 +83,7 @@ public class Prefs {
             }
         } catch (Exception e) {
         }
-        this.sp.edit().putString("cities", jSONArray.toString()).commit();
+        this.sp.edit().putString("cities", jSONArray.toString()).apply();
     }
 
     public int getCurrentIndex() {
@@ -91,7 +91,7 @@ public class Prefs {
     }
 
     public void setCurrentIndex(int i) {
-        this.sp.edit().putInt("current_index", i).commit();
+        this.sp.edit().putInt("current_index", i).apply();
     }
 
     public String getCurrentKey() {
@@ -99,7 +99,7 @@ public class Prefs {
     }
 
     public void setCurrentKey(String str) {
-        this.sp.edit().putString("current_key", str).commit();
+        this.sp.edit().putString("current_key", str).apply();
     }
 
     public int resolveIndex(ArrayList<Models.City> arrayList) {
@@ -121,13 +121,13 @@ public class Prefs {
 
     public void saveWeatherCache(String str, Models.Bundle bundle) {
         try {
-            this.sp.edit().putString("cache_" + str, bundle.toJson().toString()).commit();
+            this.sp.edit().putString("cache_" + str, bundle.toJson().toString()).apply();
         } catch (Exception e) {
         }
     }
 
     public void clearWeatherCache(String str) {
-        this.sp.edit().remove("cache_" + str).commit();
+        this.sp.edit().remove("cache_" + str).apply();
     }
 
     public Models.Bundle loadWeatherCache(String str) {

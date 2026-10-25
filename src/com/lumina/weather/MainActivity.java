@@ -3,6 +3,7 @@ package com.lumina.weather;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -11,10 +12,12 @@ import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.view.animation.RotateAnimation;
 import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import com.lumina.weather.api.WeatherApi;
@@ -56,6 +59,8 @@ public class MainActivity extends Activity {
     private SkyView sky;
     private SunPathView sunPath;
     private Locator locator;
+    private View headerBar;
+    private final ColorDrawable headerBg = new ColorDrawable(Color.rgb(15, 26, 46));
     private TextView tvAqi;
     private TextView tvCity;
     private TextView tvCond;
@@ -103,6 +108,16 @@ public class MainActivity extends Activity {
             this.detailGrid = (GridLayout) findViewById(R.id.detailGrid);
             this.lifeGrid = (GridLayout) findViewById(R.id.lifeGrid);
             this.btnRefresh = (ImageView) findViewById(R.id.btnRefresh);
+            this.headerBar = this.root.findViewWithTag("headerBar");
+            if (this.headerBar != null) {
+                this.headerBar.setBackground(this.headerBg);
+            }
+            ((ScrollView) findViewById(R.id.scroller)).setOnScrollChangeListener(new View.OnScrollChangeListener() { // from class: com.lumina.weather.MainActivity.11
+                @Override // android.view.View.OnScrollChangeListener
+                public void onScrollChange(View view, int i, int i2, int i3, int i4) {
+                    MainActivity.this.headerBg.setAlpha(Math.min(255, i2 * 3));
+                }
+            });
             this.cities = Prefs.get(this).getCities();
             this.index = Prefs.get(this).resolveIndex(this.cities);
             updateDateLine();
@@ -179,19 +194,32 @@ public class MainActivity extends Activity {
     }
 
     /* JADX INFO: Access modifiers changed from: private */
-    public void switchCity(int i) {
-        if (this.cities.size() > 1) {
-            this.index = ((this.index + i) + this.cities.size()) % this.cities.size();
-            Prefs.get(this).setCurrentIndex(this.index);
-            Prefs.get(this).setCurrentKey(this.cities.get(this.index).key());
-            this.content.animate().alpha(0.0f).setDuration(140L).withEndAction(new Runnable() { // from class: com.lumina.weather.MainActivity.5
-                @Override // java.lang.Runnable
-                public void run() {
-                    MainActivity.this.showCity();
-                    MainActivity.this.content.animate().alpha(1.0f).setDuration(220L).start();
-                }
-            }).start();
+    public void switchCity(final int i) {
+        if (this.cities.size() <= 1) {
+            return;
         }
+        this.index = ((this.index + i) + this.cities.size()) % this.cities.size();
+        Prefs.get(this).setCurrentIndex(this.index);
+        Prefs.get(this).setCurrentKey(this.cities.get(this.index).key());
+        final float shift = dp(48.0f) * i;
+        if (this.headerBar != null) {
+            this.headerBar.animate().alpha(0.0f).translationX((-shift) * 0.4f).setDuration(110L).start();
+        }
+        this.content.animate().alpha(0.0f).translationX((-shift) * 0.4f).setDuration(110L).withEndAction(new Runnable() { // from class: com.lumina.weather.MainActivity.5
+            @Override // java.lang.Runnable
+            public void run() {
+                MainActivity.this.showCity();
+                DecelerateInterpolator decelerateInterpolator = new DecelerateInterpolator();
+                MainActivity.this.content.setTranslationX(shift);
+                MainActivity.this.content.setAlpha(0.0f);
+                MainActivity.this.content.animate().alpha(1.0f).translationX(0.0f).setDuration(260L).setInterpolator(decelerateInterpolator).start();
+                if (MainActivity.this.headerBar != null) {
+                    MainActivity.this.headerBar.setTranslationX(shift);
+                    MainActivity.this.headerBar.setAlpha(0.0f);
+                    MainActivity.this.headerBar.animate().alpha(1.0f).translationX(0.0f).setDuration(260L).setInterpolator(decelerateInterpolator).start();
+                }
+            }
+        }).start();
     }
 
     /* JADX INFO: Access modifiers changed from: private */

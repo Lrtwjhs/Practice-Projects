@@ -2,6 +2,8 @@ package com.lumina.weather;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -14,6 +16,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.RotateAnimation;
+import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -72,6 +75,7 @@ public class MainActivity extends Activity {
     private int index = 0;
     private boolean loading = false;
     private boolean softLoading = false;
+    private boolean switching = false;
     private long lastFull = 0;
     private long tickPauseUntil = 0;
     private String lastDateLine = "";
@@ -195,31 +199,52 @@ public class MainActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void switchCity(final int i) {
-        if (this.cities.size() <= 1) {
+        if (this.cities.size() <= 1 || this.switching) {
             return;
         }
         this.index = ((this.index + i) + this.cities.size()) % this.cities.size();
         Prefs.get(this).setCurrentIndex(this.index);
         Prefs.get(this).setCurrentKey(this.cities.get(this.index).key());
-        final float shift = dp(48.0f) * i;
-        if (this.headerBar != null) {
-            this.headerBar.animate().alpha(0.0f).translationX((-shift) * 0.4f).setDuration(110L).start();
+        final int width = this.root.getWidth();
+        final int height = this.root.getHeight();
+        if (width <= 0 || height <= 0) {
+            showCity();
+            return;
         }
-        this.content.animate().alpha(0.0f).translationX((-shift) * 0.4f).setDuration(110L).withEndAction(new Runnable() { // from class: com.lumina.weather.MainActivity.5
+        Bitmap bitmapCreateBitmap;
+        try {
+            bitmapCreateBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            this.root.draw(new Canvas(bitmapCreateBitmap));
+        } catch (Throwable th) {
+            showCity();
+            return;
+        }
+        // 旧页：整屏截图；新页：真实视图从侧面平移进入，两张"纸"同步平移
+        final Bitmap bitmapOld = bitmapCreateBitmap;
+        final ImageView sheet = new ImageView(this);
+        sheet.setImageBitmap(bitmapOld);
+        sheet.setScaleType(ImageView.ScaleType.FIT_XY);
+        this.root.addView(sheet, new FrameLayout.LayoutParams(width, height));
+        final float shift = width * i;
+        this.content.setTranslationX(shift);
+        if (this.headerBar != null) {
+            this.headerBar.setTranslationX(shift);
+        }
+        showCity();
+        this.switching = true;
+        DecelerateInterpolator decelerateInterpolator = new DecelerateInterpolator(1.4f);
+        sheet.animate().translationX(-shift).setDuration(320L).setInterpolator(decelerateInterpolator).withEndAction(new Runnable() { // from class: com.lumina.weather.MainActivity.5
             @Override // java.lang.Runnable
             public void run() {
-                MainActivity.this.showCity();
-                DecelerateInterpolator decelerateInterpolator = new DecelerateInterpolator();
-                MainActivity.this.content.setTranslationX(shift);
-                MainActivity.this.content.setAlpha(0.0f);
-                MainActivity.this.content.animate().alpha(1.0f).translationX(0.0f).setDuration(260L).setInterpolator(decelerateInterpolator).start();
-                if (MainActivity.this.headerBar != null) {
-                    MainActivity.this.headerBar.setTranslationX(shift);
-                    MainActivity.this.headerBar.setAlpha(0.0f);
-                    MainActivity.this.headerBar.animate().alpha(1.0f).translationX(0.0f).setDuration(260L).setInterpolator(decelerateInterpolator).start();
-                }
+                MainActivity.this.root.removeView(sheet);
+                bitmapOld.recycle();
+                MainActivity.this.switching = false;
             }
         }).start();
+        this.content.animate().translationX(0.0f).setDuration(320L).setInterpolator(decelerateInterpolator).start();
+        if (this.headerBar != null) {
+            this.headerBar.animate().translationX(0.0f).setDuration(320L).setInterpolator(decelerateInterpolator).start();
+        }
     }
 
     /* JADX INFO: Access modifiers changed from: private */

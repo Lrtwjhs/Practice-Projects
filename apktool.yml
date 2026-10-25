@@ -1,5 +1,5 @@
 version: 2.12.1
-apkFileName: 云霁天气_v3.0.1.apk
+apkFileName: 云霁天气_v3.0.2.apk
 usesFramework:
   ids:
   - 1
@@ -9,8 +9,8 @@ sdkInfo:
 packageInfo:
   forcedPackageId: 127
 versionInfo:
-  versionCode: 15
-  versionName: 3.0.1
+  versionCode: 16
+  versionName: 3.0.2
 doNotCompress:
 - arsc
 - png

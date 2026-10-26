@@ -15,7 +15,7 @@
             </LinearLayout>
             <TextView android:textSize="12.0sp" android:textColor="#ffffffff" android:id="@id/tvAqi" android:paddingLeft="12.0dip" android:paddingTop="5.0dip" android:paddingRight="12.0dip" android:paddingBottom="5.0dip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10.0dip" android:text="AQI --" />
             <LinearLayout android:orientation="vertical" android:background="@drawable/card_bg" android:padding="16.0dip" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="18.0dip">
-                <TextView android:textSize="13.0sp" android:textColor="#b3ffffff" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="24小时预报" />
+                <TextView android:textSize="13.0sp" android:textColor="#b3ffffff" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="未来24小时预报" />
                 <HorizontalScrollView android:scrollbars="none" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="8.0dip" android:overScrollMode="never">
                     <com.lumina.weather.ui.HourlyChartView android:id="@id/hourlyChart" android:layout_width="wrap_content" android:layout_height="wrap_content" />
                 </HorizontalScrollView>

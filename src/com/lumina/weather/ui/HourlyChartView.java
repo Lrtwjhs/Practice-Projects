@@ -121,7 +121,8 @@ public class HourlyChartView extends View {
                 if (i4 == 0) {
                     str = "现在";
                 } else if (str.length() >= 16) {
-                    str = str.substring(11, 13) + "时";
+                    String strHour = str.substring(11, 13);
+                    str = ("00".equals(strHour) ? "24" : strHour) + "时";
                 }
                 canvas.drawText(str, fArr[i4], fDp, this.txt);
                 i3 = i4 + 1;

@@ -227,7 +227,7 @@ public class WeatherApi {
                     }
                     i++;
                 }
-                for (int i2 = i; i2 < jSONArrayOptJSONArray.length() && bundle.hours.size() < 24; i2++) {
+                for (int i2 = i; i2 < jSONArrayOptJSONArray.length() && bundle.hours.size() < 25; i2++) {
                     Models.Hourly hourly = new Models.Hourly();
                     hourly.time = jSONArrayOptJSONArray.optString(i2);
                     if (jSONArrayOptJSONArray2 != null) {

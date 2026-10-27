@@ -163,7 +163,7 @@ public class MainActivity extends Activity {
             this.ivLocated.setOnClickListener(new View.OnClickListener() { // from class: com.lumina.weather.MainActivity.8
                 @Override // android.view.View.OnClickListener
                 public void onClick(View view) {
-                    MainActivity.this.locateHere();
+                    MainActivity.this.locateHere(true);
                 }
             });
             if (this.root != null) {
@@ -180,9 +180,9 @@ public class MainActivity extends Activity {
                 });
             }
             showCity();
-            // 进 App 自动定位一次：定位城固定首位，每次启动都刷新保位；
-            // 未授权时会走系统的权限弹窗，拒绝则停留当前城市
-            locateHere();
+            // 进 App 自动定位一次：定位城已在就静默更新数据，不在（首装/被删）才置顶切入；
+            // 未授权时走系统权限弹窗，拒绝则停留当前城市
+            locateHere(false);
             return;
         }
         finish();
@@ -336,9 +336,24 @@ public class MainActivity extends Activity {
             if (this.hourlyChart != null) {
                 this.hourlyChart.setHours(null, true);
             }
-            spinRefresh();
+            beginSpin();
         }
         refresh(false);
+    }
+
+    /** 需要转圈的进行中流程数（占位加载 / 手动刷新 / 定位），全部结束才停 */
+    private int spinCount = 0;
+
+    private void beginSpin() {
+        this.spinCount++;
+        spinRefresh();
+    }
+
+    private void endSpin() {
+        this.spinCount = Math.max(0, this.spinCount - 1);
+        if (this.spinCount == 0) {
+            stopSpin();
+        }
     }
 
     private void spinRefresh() {
@@ -394,7 +409,7 @@ public class MainActivity extends Activity {
     }
 
     /* JADX INFO: Access modifiers changed from: private */
-    public void locateHere() {
+    public void locateHere(final boolean switchTo) {
         if (this.locator == null) {
             this.locator = new Locator(this, new Locator.Callback() { // from class: com.lumina.weather.MainActivity.9
                 @Override // com.lumina.weather.util.Locator.Callback
@@ -407,29 +422,32 @@ public class MainActivity extends Activity {
                         return;
                     }
                     MainActivity.this.endLocateUi();
-                    MainActivity.this.applyLocated(city);
+                    MainActivity.this.applyLocated(city, switchTo);
                 }
 
                 @Override // com.lumina.weather.util.Locator.Callback
                 public void onError(String str) {
                     MainActivity.this.endLocateUi();
-                    MainActivity.this.toast(str);
+                    // 启动时的自动定位失败不提示，只有用户手动点的定位才报错
+                    if (switchTo) {
+                        MainActivity.this.toast(str);
+                    }
                 }
             });
         }
         // 定位期间只在页面内提示，不弹 Toast（避免占住 Toast 队列，导致成功提示延迟）
-        spinRefresh();
+        beginSpin();
         this.ivLocated.setAlpha(0.4f);
         this.locator.start();
     }
 
     private void endLocateUi() {
         this.ivLocated.setAlpha(1.0f);
-        stopSpin();
+        endSpin();
     }
 
     /* JADX INFO: Access modifiers changed from: private */
-    public void applyLocated(final Models.City city) {
+    public void applyLocated(final Models.City city, final boolean switchTo) {
         this.cities = Prefs.get(this).getCities();
         int i = -1;
         for (int i2 = 0; i2 < this.cities.size(); i2++) {
@@ -438,14 +456,12 @@ public class MainActivity extends Activity {
                 break;
             }
         }
-        int i3;
         Models.City cityOld;
-        if (i >= 0) {
-            // 定位城市固定第一：替换旧的并置顶，与城市页的拖动排序规则一致
+        boolean zExisted = i >= 0;
+        if (zExisted) {
+            // 定位城恒在首位，原位更新数据即可
             cityOld = this.cities.get(i);
-            this.cities.remove(i);
-            this.cities.add(0, city);
-            i3 = 0;
+            this.cities.set(i, city);
         } else {
             if (this.cities.size() >= Prefs.MAX_CITIES) {
                 toast("已满 " + Prefs.MAX_CITIES + " 个城市，请先删除一个");
@@ -453,22 +469,29 @@ public class MainActivity extends Activity {
             }
             cityOld = null;
             this.cities.add(0, city);
-            i3 = 0;
         }
         Prefs prefs = Prefs.get(this);
         prefs.saveCities(this.cities);
-        prefs.setCurrentIndex(i3);
-        prefs.setCurrentKey(city.key());
         if (cityOld != null && !cityOld.key().equals(city.key())) {
             prefs.clearWeatherCache(cityOld.key());
         }
-        this.index = i3;
+        // 手动定位，或定位城刚建立（首装/被删后重建）：置顶切过去并给出反馈；
+        // 启动时的自动定位若定位城已在：只静默更新数据，不置顶动作、不切页、不弹提示
+        boolean zJump = switchTo || !zExisted;
+        if (!zJump) {
+            // 正看着被更新的定位城时重拉天气；看着别的城则完全不打扰
+            if (this.index == 0 && this.lastBundle != null && this.lastBundle.city != null && this.lastBundle.city.key().equals(cityOld.key())) {
+                showCity();
+            }
+            return;
+        }
+        this.index = 0;
+        prefs.setCurrentIndex(0);
+        prefs.setCurrentKey(city.key());
         this.lastBundle = null;
         this.lastFull = 0L;
         this.tickPauseUntil = 0L;
-        // 先落数据、再点一下：保证反馈与"已定位"同时发生
-        stopSpin();
-        // 定位换城时城市名自带一次轻点，这一轮的首屏淡入让位；同步渲染过后立刻复位，避免抑制到下一次
+        // 定位流程的转圈已在 endLocateUi 收尾，这里不再重复停
         this.suppressFadeIn = true;
         showCity();
         this.suppressFadeIn = false;
@@ -510,7 +533,7 @@ public class MainActivity extends Activity {
             final Models.City city = this.cities.get(this.index);
             this.loading = true;
             if (z) {
-                spinRefresh();
+                beginSpin();
             }
             new Thread(new Runnable() { // from class: com.lumina.weather.MainActivity.6
                 @Override // java.lang.Runnable
@@ -524,7 +547,7 @@ public class MainActivity extends Activity {
                                 MainActivity.this.loading = false;
                                 MainActivity.this.lastFull = System.currentTimeMillis();
                                 MainActivity.this.tickPauseUntil = System.currentTimeMillis() + 21000;
-                                MainActivity.this.stopSpin();
+                                MainActivity.this.endSpin();
                                 if (((Models.City) MainActivity.this.cities.get(MainActivity.this.index)).key().equals(city.key())) {
                                     MainActivity.this.render(bundleFetch);
                                 } else {
@@ -538,7 +561,7 @@ public class MainActivity extends Activity {
                             public void run() {
                                 MainActivity.this.loading = false;
                                 MainActivity.this.lastFull = System.currentTimeMillis();
-                                MainActivity.this.stopSpin();
+                                MainActivity.this.endSpin();
                                 if (Prefs.get(MainActivity.this).loadWeatherCache(city.key()) == null) {
                                     MainActivity.this.toast("网络异常，无法获取天气数据");
                                     if (((Models.City) MainActivity.this.cities.get(MainActivity.this.index)).key().equals(city.key())) {

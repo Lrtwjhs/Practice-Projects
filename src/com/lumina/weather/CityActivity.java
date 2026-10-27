@@ -49,6 +49,8 @@ public class CityActivity extends Activity {
     private boolean dragging = false;
     private View dragView;
     private int dragIndex = -1;
+    /* 松手时落位目标（手指所指向的行），拖动全程只记不改，松手才真正重排 */
+    private int dragTarget = -1;
     private float dragStartY;
     private float rowDownY;
     /* 按下时手指到行中心的距离。拖动中「手指位置 + 此偏移」即行中心，判定不再逐格滞后 */
@@ -209,6 +211,7 @@ public class CityActivity extends Activity {
         this.dragging = true;
         this.dragView = view;
         this.dragIndex = indexOfChild;
+        this.dragTarget = indexOfChild;
         this.dragStartY = this.rowDownY;
         int[] iArr = new int[2];
         view.getLocationOnScreen(iArr);
@@ -219,11 +222,12 @@ public class CityActivity extends Activity {
     }
 
     private void onDragMove(float rawY) {
+        // 拖动全程只让被拖行跟手（纯 translationY），其他行不动，零 relayout 才丝滑；
+        // 目标行只记录，松手时一次性重排
         float f = rawY - this.dragStartY;
         this.dragView.setTranslationY(f);
-        // 手指直接映射目标行：行跟随手指，手指（加固定抓握偏移）落到哪行的区间内，
-        // 行就换到哪行。原按「越过目标行中心」判定要过半行才响应，快拖时永远慢一拍。
-        // 下行用上边界、上行用下边界，天然形成整行宽的滞回带，不会在边界抖动
+        // 手指直接映射目标行：手指（加固定抓握偏移）落到哪行的区间内就指向哪行。
+        // 下行用上边界、上行用下边界，整行宽滞回带，不会在边界抖动
         int[] iArr = new int[2];
         this.cityList.getLocationOnScreen(iArr);
         int dragCenter = (((int) (rawY + this.dragGrabOffset)) - iArr[1]);
@@ -241,6 +245,7 @@ public class CityActivity extends Activity {
                 i = Math.min(i, i2);
             }
         }
+        this.dragTarget = i;
         // 手指贴近上下边缘时列表自动滚动；滚动量由监听器补回基准，行保持贴手
         ScrollView scrollView = this.cityScroll;
         if (scrollView != null) {
@@ -251,55 +256,25 @@ public class CityActivity extends Activity {
                 scrollView.smoothScrollBy(0, 16);
             }
         }
-        if (i != this.dragIndex) {
-            swapRows(this.dragIndex, i);
-            this.dragIndex = i;
-            this.dragStartY = rawY;
-        }
-    }
-
-    /** 数据与视图同时交换；被让位的行从原视觉位置滑到新位置，其余行不受扰动 */
-    private void swapRows(int i, int i2) {
-        // 两边都必须是"摘出再插入"的移位语义：相邻交换时与两端对调等价，
-        // 跨多行时 Collections.swap 只换两端、中间不动，会和视图的移位错开
-        // 受影响区间 [min,max] 内所有行交换前先记 top，交换后逐行补偿：
-        // 只给末行补偿会在跨多行拖动时让中间行瞬移（模拟测试证实的硬跳）
-        int lo = Math.min(i, i2);
-        int hi = Math.max(i, i2);
-        View[] affected = new View[(hi - lo) + 1];
-        float[] oldTop = new float[affected.length];
-        for (int k = lo; k <= hi; k++) {
-            affected[k - lo] = this.cityList.getChildAt(k);
-            oldTop[k - lo] = affected[k - lo].getTop();
-        }
-        Models.City cityRemove = this.cities.remove(i);
-        this.cities.add(i2, cityRemove);
-        View dragRow = this.cityList.getChildAt(i);
-        this.cityList.removeView(dragRow);
-        this.cityList.addView(dragRow, i2);
-        for (int k2 = 0; k2 < affected.length; k2++) {
-            View row = affected[k2];
-            if (row == dragRow) {
-                // 基准已重置为当前手指位置，跟手位移清零，避免交换瞬间闪一帧
-                row.setTranslationY(0.0f);
-                continue;
-            }
-            float f = oldTop[k2] - row.getTop();
-            if (f != 0.0f) {
-                row.setTranslationY(f);
-                row.animate().translationY(0.0f).setDuration(150L).setInterpolator(new DecelerateInterpolator()).start();
-            }
-        }
     }
 
     private void endDrag() {
         if (this.dragView != null) {
-            this.dragView.animate().translationY(0.0f).scaleX(1.0f).scaleY(1.0f).alpha(1.0f).setDuration(150L).setInterpolator(new DecelerateInterpolator()).start();
             this.dragView.getParent().requestDisallowInterceptTouchEvent(false);
+        }
+        if (this.dragTarget >= 0 && this.dragTarget != this.dragIndex) {
+            // 数据先重排，再整表重绘落位；拖动中的 scale/alpha/translationY 一并清掉
+            Models.City cityRemove = this.cities.remove(this.dragIndex);
+            this.cities.add(this.dragTarget, cityRemove);
+            renderCities();
+        } else if (this.dragView != null) {
+            // 原地松手：只还原拖动的缩放/透明度/位移
+            this.dragView.animate().translationY(0.0f).scaleX(1.0f).scaleY(1.0f).alpha(1.0f).setDuration(120L).setInterpolator(new DecelerateInterpolator()).start();
         }
         this.dragging = false;
         this.dragView = null;
         this.dragIndex = -1;
+        this.dragTarget = -1;
         if (this.cities != null) {
             Prefs.get(this).saveCities(this.cities);
         }

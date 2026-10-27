@@ -1,6 +1,6 @@
 import java.util.*;
 
-/** 验证修复后的 swapRows：受影响区间内所有非拖动行的位移都应有补偿动画 */
+/** 验证松手落位的数据 remove+insert：位移只发生在受影响区间 [min,max] 内，区间外不动 */
 public class DragShiftTest {
     static final int ROW = 90;
     static int fail = 0;
@@ -34,6 +34,6 @@ public class DragShiftTest {
             for (int from = 1; from < n; from++)
                 for (int to = 1; to < n; to++)
                     if (from != to) simulate(n, from, to);
-        System.out.println(fail == 0 ? "swapRows 修复后 ALL PASS（全部位移都有补偿）" : "FAILED " + fail);
+        System.out.println(fail == 0 ? "落位 remove+insert ALL PASS（位移都在区间内）" : "FAILED " + fail);
     }
 }

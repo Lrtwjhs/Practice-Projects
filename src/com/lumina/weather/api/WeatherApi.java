@@ -13,6 +13,9 @@ import org.json.JSONObject;
 
 /* JADX INFO: loaded from: C:\Users\Admin\AppData\Local\Temp\yunjia_apk\classes.dex */
 public class WeatherApi {
+    /* 等待空气质量接口的上限，超时则本次按不可用处理 */
+    private static final long AQI_JOIN_MS = 15000L;
+
     private static boolean isCityLevel(String str) {
         return "PPLC".equals(str) || "PPLA".equals(str) || "PPLA2".equals(str);
     }
@@ -204,6 +207,26 @@ public class WeatherApi {
         Models.Bundle bundle = new Models.Bundle();
         bundle.city = city;
         bundle.fetchTime = System.currentTimeMillis();
+        // 空气质量与主预报互不依赖，并行取，省掉一次往返等待
+        final Models.Aqi remoteAqi = new Models.Aqi();
+        final String strAqiUrl = String.format(Locale.US, "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=%f&longitude=%f&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide&timezone=auto", Double.valueOf(city.lat), Double.valueOf(city.lon));
+        Thread aqiThread = new Thread(new Runnable() { // from class: com.lumina.weather.api.WeatherApi.2
+            @Override // java.lang.Runnable
+            public void run() {
+                try {
+                    JSONObject jSONObject = new JSONObject(Http.get(strAqiUrl)).optJSONObject("current");
+                    if (jSONObject != null) {
+                        remoteAqi.usAqi = jSONObject.optDouble("us_aqi", -1.0d);
+                        remoteAqi.pm25 = jSONObject.optDouble("pm2_5", -1.0d);
+                        remoteAqi.pm10 = jSONObject.optDouble("pm10", -1.0d);
+                        remoteAqi.o3 = jSONObject.optDouble("ozone", -1.0d);
+                        remoteAqi.no2 = jSONObject.optDouble("nitrogen_dioxide", -1.0d);
+                    }
+                } catch (Exception e) {
+                }
+            }
+        });
+        aqiThread.start();
         JSONObject jSONObject = new JSONObject(Http.get(String.format(Locale.US, "https://api.open-meteo.com/v1/forecast?latitude=%f&longitude=%f&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m&hourly=temperature_2m,weather_code,precipitation_probability,visibility&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max,wind_speed_10m_max&timezone=auto&forecast_days=15&wind_speed_unit=kmh", Double.valueOf(city.lat), Double.valueOf(city.lon))));
         parseCurrent(jSONObject.optJSONObject("current"), bundle.current);
         JSONObject jSONObjectOptJSONObject = jSONObject.optJSONObject("hourly");
@@ -290,15 +313,13 @@ public class WeatherApi {
             }
         }
         try {
-            JSONObject jSONObjectOptJSONObject3 = new JSONObject(Http.get(String.format(Locale.US, "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=%f&longitude=%f&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide&timezone=auto", Double.valueOf(city.lat), Double.valueOf(city.lon)))).optJSONObject("current");
-            if (jSONObjectOptJSONObject3 != null) {
-                bundle.aqi.usAqi = jSONObjectOptJSONObject3.optDouble("us_aqi", -1.0d);
-                bundle.aqi.pm25 = jSONObjectOptJSONObject3.optDouble("pm2_5", -1.0d);
-                bundle.aqi.pm10 = jSONObjectOptJSONObject3.optDouble("pm10", -1.0d);
-                bundle.aqi.o3 = jSONObjectOptJSONObject3.optDouble("ozone", -1.0d);
-                bundle.aqi.no2 = jSONObjectOptJSONObject3.optDouble("nitrogen_dioxide", -1.0d);
-            }
-        } catch (Exception e) {
+            aqiThread.join(AQI_JOIN_MS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        // 线程未按时完成时不赋值，空气质量按不可用处理（与原来请求失败一致）
+        if (!aqiThread.isAlive()) {
+            bundle.aqi = remoteAqi;
         }
         return bundle;
     }

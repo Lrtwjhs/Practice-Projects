@@ -65,6 +65,7 @@ public final class R {
         public static final int tvSearchHeader = 0x7f080004;
         public static final int tvSub = 0x7f08001e;
         public static final int tvTemp = 0x7f080010;
+        public static final int tvVersion = 0x7f080024;
     }
 
     public static final class layout {

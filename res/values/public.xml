@@ -59,4 +59,5 @@
     <public type="id" name="tvMin" id="0x7f080021" />
     <public type="id" name="tempBar" id="0x7f080022" />
     <public type="id" name="tvMax" id="0x7f080023" />
+    <public type="id" name="tvVersion" id="0x7f080024" />
 </resources>

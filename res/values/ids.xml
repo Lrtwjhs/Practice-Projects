@@ -36,4 +36,5 @@
     <item type="id" name="tvMin" />
     <item type="id" name="tempBar" />
     <item type="id" name="tvMax" />
+    <item type="id" name="tvVersion" />
 </resources>

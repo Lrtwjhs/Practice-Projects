@@ -253,6 +253,9 @@ public class MainActivity extends Activity {
         sheet.setScaleType(ImageView.ScaleType.FIT_XY);
         this.root.addView(sheet, new FrameLayout.LayoutParams(width, height));
         final float shift = width * i2;
+        // 先掐掉内容层可能在跑的动画，避免平移被别的属性带着变调
+        this.content.animate().cancel();
+        this.content.setAlpha(1.0f);
         this.content.setTranslationX(shift);
         if (this.headerBar != null) {
             this.headerBar.setTranslationX(shift);
@@ -608,6 +611,11 @@ public class MainActivity extends Activity {
     private void fadeContentIn(float f) {
         if (this.suppressFadeIn) {
             this.suppressFadeIn = false;
+            this.content.setAlpha(1.0f);
+            return;
+        }
+        if (this.switching) {
+            // 平移动画正占用同一个 ViewPropertyAnimator，此时插 alpha 会改掉它的时长
             this.content.setAlpha(1.0f);
             return;
         }

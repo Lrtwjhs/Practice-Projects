@@ -50,17 +50,35 @@ public class Prefs {
         } catch (Exception e) {
         }
         boolean changed = false;
-        // 首装保底：只在这台机第一次建立城市列表时补一个北京垫底，
-        // 定位成功后置顶到首位、北京顺延第二。标记无论列表是否为空都要置位——
-        // 老版本升级上来的用户列表非空，若不置位，日后删光会又冒出北京
-        if (!this.sp.getBoolean("bootstrapped", false)) {
-            if (arrayList.isEmpty()) {
-                arrayList.add(defaultCity());
-                changed = true;
+        // 定位城与普通城用 located 标识彻底分开，两套规则互不干扰：
+        // 普通城最多 9 个，一个都没有时补北京垫底；北京此后就是普通城，可删可拖
+        boolean hasNormal = false;
+        for (int i = 0; i < arrayList.size(); i++) {
+            if (!arrayList.get(i).located) {
+                hasNormal = true;
+                break;
             }
-            this.sp.edit().putBoolean("bootstrapped", true).apply();
         }
-        // 总数上限 10 = 定位城 1 + 手动城市 9，定位城单独占一个槽位
+        if (!hasNormal) {
+            arrayList.add(defaultCity());
+            changed = true;
+        }
+        // 普通城超出 9 个按名额收敛（老版本按总数算上限，可能存下 10 个），
+        // 定位城不受影响——它只与前一个定位城竞争
+        while (manualQuotaUsed(arrayList) > MAX_CITIES - 1) {
+            int i2 = -1;
+            for (int i3 = arrayList.size() - 1; i3 >= 0; i3--) {
+                if (!arrayList.get(i3).located) {
+                    i2 = i3;
+                    break;
+                }
+            }
+            if (i2 < 0) {
+                break;
+            }
+            arrayList.remove(i2);
+            changed = true;
+        }
         if (arrayList.size() > MAX_CITIES) {
             arrayList = new ArrayList<>(arrayList.subList(0, MAX_CITIES));
             changed = true;

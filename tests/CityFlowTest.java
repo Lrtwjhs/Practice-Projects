@@ -16,7 +16,9 @@ public class CityFlowTest {
 
     static List<City> getCities() {
         List<City> list = new ArrayList<>(cities);
-        if (list.isEmpty() && !bootstrapped) { list.add(new City("北京", false)); bootstrapped = true; }
+        boolean hasNormal = false;
+        for (City c : list) if (!c.located) { hasNormal = true; break; }
+        if (!hasNormal) list.add(new City("北京", false));
         if (list.size() > MAX_CITIES) list = new ArrayList<>(list.subList(0, MAX_CITIES));
         cities = list; return list;
     }
@@ -177,16 +179,18 @@ public class CityFlowTest {
         addCity(new City("第10个", false));
         check(cities.size() == before, "D2 第 10 个手动应被拒");
 
-        /* 场景 E：删光 */
+        /* 场景 E：删光（规则：普通城位空就补北京，无定位城仍显示定位中） */
         System.out.println("[E] 删光");
         reset(true);
         getCities();
         cities.clear();
         getCities();
-        check(cities.isEmpty(), "E1 旧用户删光不应复活北京，实际 " + cities.size());
-        currentKey = ""; currentIndex = 0;
-        index = 0; showCity();
-        check("定位中".equals(rendered), "E2 删光后应显示定位中，实际 " + rendered);
+        check(cities.size() == 1 && cities.get(0).name.equals("北京"), "E1 普通城位空应补北京，实际 " + cities);
+        currentKey = ""; currentIndex = 0; index = 0;
+        boolean hasLoc = false;
+        for (int i = 0; i < cities.size(); i++) if (cities.get(i).located) { index = i; hasLoc = true; break; }
+        if (hasLoc) showCity(); else showEmptyState();
+        check("定位中".equals(rendered), "E2 无定位城应显示定位中，实际 " + rendered);
 
         System.out.println(fail == 0 ? "ALL PASS" : "FAILED " + fail);
     }

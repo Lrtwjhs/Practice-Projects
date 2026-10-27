@@ -15,10 +15,9 @@ public class UpgradeTest {
 
     static List<City> getCities() {
         List<City> list = new ArrayList<>(cities);
-        if (!bootstrapped) {
-            if (list.isEmpty()) { list.add(new City("北京", false)); }
-            bootstrapped = true;
-        }
+        boolean hasNormal = false;
+        for (City c : list) if (!c.located) { hasNormal = true; break; }
+        if (!hasNormal) list.add(new City("北京", false));
         if (list.size() > MAX) list = new ArrayList<>(list.subList(0, MAX));
         cities = list;
         return list;
@@ -55,7 +54,6 @@ public class UpgradeTest {
         cities.add(new City("杭州", true));
         for (int i = 0; i < 8; i++) cities.add(new City("城" + i, false));
         getCities();
-        check(bootstrapped, "1a 老数据非空也该置位标记");
         check(cities.size() == 10, "1b 老数据应保持 10 城，实际 " + cities.size());
         // 手动定位：定位城应挪回首位，且当前显示就是定位城
         applyLocated(new City("杭州", true), true);
@@ -79,13 +77,14 @@ public class UpgradeTest {
         check(cities.get(0).located, "2e 定位城没被截断掉");
         System.out.println("   （挤掉的是最后一个手动城 " + last + "，总数维持 " + MAX + "）");
 
-        /* 3. 老用户删光：不应复活北京，应走定位引导 */
-        System.out.println("[3] 老用户删光");
+        /* 3. 只剩定位城、普通城位为空 → 补北京（规则：普通城位空就填） */
+        System.out.println("[3] 只剩定位城");
         cities = new ArrayList<>(); bootstrapped = true; currentKey = ""; currentIndex = 0;
         getCities();
-        check(cities.isEmpty(), "3a 删光后不应复活北京，实际 " + cities.size());
         applyLocated(new City("深圳", true), false);
-        check(cities.size() == 1 && cities.get(0).located, "3b 定位重建单城");
+        getCities();
+        check(cities.size() == 2 && cities.get(0).located && cities.get(1).name.equals("北京"),
+                "3a 普通城位空应补北京，实际 " + cities);
 
         /* 4. 真首装：空 → 补北京 → 定位第一北京第二 */
         System.out.println("[4] 真首装");

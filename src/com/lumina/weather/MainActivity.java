@@ -552,23 +552,6 @@ public class MainActivity extends Activity {
         endSpin();
     }
 
-    /** 给定位城腾位：总数到上限时挤掉最后一个手动城市，避免超出后被截断静默丢数据 */
-    private void trimForLocated() {
-        while (this.cities.size() >= Prefs.MAX_CITIES) {
-            int i = -1;
-            for (int i2 = this.cities.size() - 1; i2 >= 0; i2--) {
-                if (!this.cities.get(i2).located) {
-                    i = i2;
-                    break;
-                }
-            }
-            if (i < 0) {
-                return;
-            }
-            this.cities.remove(i);
-        }
-    }
-
     /* JADX INFO: Access modifiers changed from: private */
     public void applyLocated(final Models.City city, final boolean manual) {
         if (this.switching) {
@@ -602,7 +585,7 @@ public class MainActivity extends Activity {
             // 定位城独占槽位不占手动名额。老版本数据可能已有 10 个手动城（当时上限按总数算），
             // 定位城必须先挤掉一个再进，否则总数 11 会在下次读取时被截断，静默丢掉末尾城市
             cityOld = null;
-            trimForLocated();
+            // 定位城只与前一个定位城竞争，不挤手动城市：名单额由 getCities 收敛
             this.cities.add(0, city);
         }
         Prefs prefs = Prefs.get(this);

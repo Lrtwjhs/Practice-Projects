@@ -147,6 +147,13 @@ public class MainActivity extends Activity {
             });
             this.cities = Prefs.get(this).getCities();
             this.index = Prefs.get(this).resolveIndex(this.cities);
+            // 进 App 就落在定位城：定位城固定首位，只要它在就直接显示，不等定位回来
+            for (int i3 = 0; i3 < this.cities.size(); i3++) {
+                if (this.cities.get(i3).located) {
+                    this.index = i3;
+                    break;
+                }
+            }
             updateDateLine();
             findViewById(R.id.btnCity).setOnClickListener(new View.OnClickListener() { // from class: com.lumina.weather.MainActivity.2
                 @Override // android.view.View.OnClickListener
@@ -409,7 +416,7 @@ public class MainActivity extends Activity {
     }
 
     /* JADX INFO: Access modifiers changed from: private */
-    public void locateHere(final boolean switchTo) {
+    public void locateHere(final boolean manual) {
         if (this.locator == null) {
             this.locator = new Locator(this, new Locator.Callback() { // from class: com.lumina.weather.MainActivity.9
                 @Override // com.lumina.weather.util.Locator.Callback
@@ -422,14 +429,14 @@ public class MainActivity extends Activity {
                         return;
                     }
                     MainActivity.this.endLocateUi();
-                    MainActivity.this.applyLocated(city, switchTo);
+                    MainActivity.this.applyLocated(city, manual);
                 }
 
                 @Override // com.lumina.weather.util.Locator.Callback
                 public void onError(String str) {
                     MainActivity.this.endLocateUi();
                     // 启动时的自动定位失败不提示，只有用户手动点的定位才报错
-                    if (switchTo) {
+                    if (manual) {
                         MainActivity.this.toast(str);
                     }
                 }
@@ -447,7 +454,7 @@ public class MainActivity extends Activity {
     }
 
     /* JADX INFO: Access modifiers changed from: private */
-    public void applyLocated(final Models.City city, final boolean switchTo) {
+    public void applyLocated(final Models.City city, final boolean manual) {
         this.cities = Prefs.get(this).getCities();
         int i = -1;
         for (int i2 = 0; i2 < this.cities.size(); i2++) {
@@ -475,16 +482,9 @@ public class MainActivity extends Activity {
         if (cityOld != null && !cityOld.key().equals(city.key())) {
             prefs.clearWeatherCache(cityOld.key());
         }
-        // 手动定位，或定位城刚建立（首装/被删后重建）：置顶切过去并给出反馈；
-        // 启动时的自动定位若定位城已在：只静默更新数据，不置顶动作、不切页、不弹提示
-        boolean zJump = switchTo || !zExisted;
-        if (!zJump) {
-            // 正看着被更新的定位城时重拉天气；看着别的城则完全不打扰
-            if (this.index == 0 && this.lastBundle != null && this.lastBundle.city != null && this.lastBundle.city.key().equals(cityOld.key())) {
-                showCity();
-            }
-            return;
-        }
+        // 进 App 就在定位城：无论自动手动都切过去显示。
+        // 反馈（城市名轻点 + toast）只留给手动定位与定位城首次建立，
+        // 启动时的自动刷新是例行公事，不出声
         this.index = 0;
         prefs.setCurrentIndex(0);
         prefs.setCurrentKey(city.key());
@@ -495,10 +495,12 @@ public class MainActivity extends Activity {
         this.suppressFadeIn = true;
         showCity();
         this.suppressFadeIn = false;
-        if (cityOld == null || !cityOld.key().equals(city.key())) {
-            pulseCityName();
+        if (manual || cityOld == null) {
+            if (cityOld == null || !cityOld.key().equals(city.key())) {
+                pulseCityName();
+            }
+            toast("已定位到 " + displayName(city));
         }
-        toast("已定位到 " + displayName(city));
     }
 
     /**

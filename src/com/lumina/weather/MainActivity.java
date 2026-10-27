@@ -191,11 +191,14 @@ public class MainActivity extends Activity {
             return;
         }
         int i3 = this.index;
+        String strOldKey = (i3 >= 0 && i3 < this.cities.size()) ? this.cities.get(i3).key() : null;
         this.cities = Prefs.get(this).getCities();
         int iResolveIndex = Prefs.get(this).resolveIndex(this.cities);
-        if (iResolveIndex != i3 && i3 >= 0 && i3 < this.cities.size()) {
+        // 判据用城市本身而不是索引：删掉当前城市后 currentIndex 会落到同一索引上的另一个城市，
+        // 索引没变但城市换了，原先这种情况会退回整屏硬切
+        if (strOldKey != null && !strOldKey.equals(this.cities.get(iResolveIndex).key())) {
             // 从城市页选完返回也走双页平移，原先是整屏瞬间替换
-            transitionTo(iResolveIndex, iResolveIndex > i3 ? 1 : -1);
+            transitionTo(iResolveIndex, iResolveIndex >= i3 ? 1 : -1);
             return;
         }
         this.index = iResolveIndex;
@@ -590,6 +593,8 @@ public class MainActivity extends Activity {
                                     } else {
                                         MainActivity.this.renderHeader(MainActivity.this.lastBundle);
                                         MainActivity.this.renderDetails(MainActivity.this.lastBundle);
+                                        // 生活指数同样依赖温度、湿度、天气码，不跟着刷会停在旧值
+                                        MainActivity.this.renderLife(MainActivity.this.lastBundle);
                                     }
                                 }
                             }
@@ -666,7 +671,7 @@ public class MainActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public boolean sameCurrent(Models.Current current, Models.Current current2) {
-        return current != null && current2 != null && Math.round(current.temp) == Math.round(current2.temp) && Math.round(current.feelsLike) == Math.round(current2.feelsLike) && current.humidity == current2.humidity && Math.round(current.pressure) == Math.round(current2.pressure) && Math.round(current.cloudCover) == Math.round(current2.cloudCover) && Math.round(current.windSpeed) == Math.round(current2.windSpeed) && current.windDir == current2.windDir && current.weatherCode == current2.weatherCode && current.isDay == current2.isDay;
+        return current != null && current2 != null && Math.round(current.temp) == Math.round(current2.temp) && Math.round(current.feelsLike) == Math.round(current2.feelsLike) && current.humidity == current2.humidity && Math.round(current.pressure) == Math.round(current2.pressure) && Math.round(current.cloudCover) == Math.round(current2.cloudCover) && Math.round(current.windSpeed) == Math.round(current2.windSpeed) && current.windDir == current2.windDir && current.weatherCode == current2.weatherCode && current.isDay == current2.isDay && Math.round(current.visibility * 10.0d) == Math.round(current2.visibility * 10.0d);
     }
 
     /* JADX INFO: Access modifiers changed from: private */

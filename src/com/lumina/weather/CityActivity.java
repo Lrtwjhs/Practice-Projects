@@ -57,6 +57,8 @@ public class CityActivity extends Activity {
     private float dragGrabOffset;
     /* 相邻两行的间距（行高 + 外边距）。让位时其他行按它整体平移一格 */
     private int rowStep;
+    /* 边缘自动滚动的上次触发时刻，用于节流 */
+    private long lastEdgeScrollMs;
 
     /** 拖动中的行跟手；未拖动时按下只做记录，事件放行给长按与点击 */
     private final View.OnTouchListener rowTouch = new View.OnTouchListener() { // from class: com.lumina.weather.CityActivity.6
@@ -219,12 +221,11 @@ public class CityActivity extends Activity {
         this.dragIndex = indexOfChild;
         this.dragTarget = indexOfChild;
         this.dragStartY = this.rowDownY;
-        // 行步距 = 相邻两行顶部间距（含外边距），让位时其他行按它整体挪一格
-        int childCount = this.cityList.getChildCount();
-        if (indexOfChild + 1 < childCount) {
-            this.rowStep = this.cityList.getChildAt(indexOfChild + 1).getTop() - view.getTop();
-        } else if (indexOfChild > 0) {
-            this.rowStep = view.getTop() - this.cityList.getChildAt(indexOfChild - 1).getTop();
+        this.lastEdgeScrollMs = 0L;
+        // 行步距 = 列表标准格距（前两行顶部差，含外边距）。让位时所有行按同一个格距挪，
+        // 各行高度一致才不会错位；原先按"被拖行与相邻行"的差取值，末行会退化成行高、少掉间距
+        if (this.cityList.getChildCount() >= 2) {
+            this.rowStep = this.cityList.getChildAt(1).getTop() - this.cityList.getChildAt(0).getTop();
         } else {
             this.rowStep = view.getHeight();
         }
@@ -280,14 +281,25 @@ public class CityActivity extends Activity {
         this.dragTarget = i;
         // 其余行实时让位：被拖行让开的位置由它们平移补上（纯 translation，不重建）
         applyShift(this.dragIndex, i);
-        // 手指贴近上下边缘时列表自动滚动；滚动量由监听器补回基准，行保持贴手
+        // 手指贴近上下边缘时列表自动滚动，滚动量由监听器补回基准，行保持贴手。
+        // 按进入边缘的深度定速度并做 60ms 节流：原先每个 move 事件都 smoothScrollBy，
+        // 手指停在边缘会被连续叠加，一路滚到底停不下来
         ScrollView scrollView = this.cityScroll;
         if (scrollView != null) {
             scrollView.getLocationOnScreen(iArr);
-            if (rawY < iArr[1] + 140) {
-                scrollView.smoothScrollBy(0, -16);
-            } else if (rawY > iArr[1] + scrollView.getHeight() - 140) {
-                scrollView.smoothScrollBy(0, 16);
+            int edge = 140;
+            int topEdge = iArr[1] + edge;
+            int bottomEdge = (iArr[1] + scrollView.getHeight()) - edge;
+            int dy = 0;
+            if (rawY < topEdge) {
+                dy = -(((int) (topEdge - rawY)) / 6) - 4;
+            } else if (rawY > bottomEdge) {
+                dy = (((int) (rawY - bottomEdge)) / 6) + 4;
+            }
+            long now = System.currentTimeMillis();
+            if (dy != 0 && now - this.lastEdgeScrollMs >= 60) {
+                this.lastEdgeScrollMs = now;
+                scrollView.scrollBy(0, Math.max(-24, Math.min(24, dy)));
             }
         }
     }

@@ -84,6 +84,8 @@ public class MainActivity extends Activity {
     private boolean placeholder = false;
     /* 首屏停在"定位中"的空态：定位失败要提示，渲染出真实数据即退出 */
     private boolean emptyMode = false;
+    /* 定位流程进行中（含权限弹窗挂着）：重复触发直接忽略，保证转圈计数配对 */
+    private boolean locateBusy = false;
     /* 定位成功自带一次闪动，这一次不再叠加淡入 */
     private boolean suppressFadeIn = false;
     private ObjectAnimator spinAnim;
@@ -476,6 +478,12 @@ public class MainActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void locateHere(final boolean manual) {
+        // 重入守卫：定位流程进行中（含权限弹窗挂着）重复触发直接忽略。
+        // Locator.start 对 running 静默返回、权限弹窗系统也只回调一次，
+        // 不挡的话 beginSpin 多计一次永远没有配对收尾，转圈会永久旋转
+        if (this.locateBusy) {
+            return;
+        }
         if (this.locator == null) {
             this.locator = new Locator(this, new Locator.Callback() { // from class: com.lumina.weather.MainActivity.9
                 @Override // com.lumina.weather.util.Locator.Callback
@@ -502,6 +510,7 @@ public class MainActivity extends Activity {
             });
         }
         // 定位期间只在页面内提示，不弹 Toast（避免占住 Toast 队列，导致成功提示延迟）
+        this.locateBusy = true;
         beginSpin();
         startBreathe();
         this.locator.start();
@@ -528,6 +537,7 @@ public class MainActivity extends Activity {
     }
 
     private void endLocateUi() {
+        this.locateBusy = false;
         if (this.breatheAnim != null) {
             this.breatheAnim.cancel();
         }
@@ -579,6 +589,10 @@ public class MainActivity extends Activity {
         // 静默保位（启动时的例行刷新且定位城已在）：只原位更新数据，不切页不打扰。
         // 强切只能发生在手动定位或定位城首次建立——否则用户刚切到的新城会被拽回去
         if (!manual && zExisted) {
+            // 定位城坐标微调会让 key 变化：currentKey 若还指着旧定位城要跟上，否则悬空
+            if (cityOld != null && !cityOld.key().equals(city.key()) && prefs.getCurrentKey().equals(cityOld.key())) {
+                prefs.setCurrentKey(city.key());
+            }
             if (this.index == 0 && this.lastBundle != null && this.lastBundle.city != null && this.lastBundle.city.key().equals(cityOld.key())) {
                 showCity();
             }
@@ -632,6 +646,10 @@ public class MainActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void refresh(boolean z) {
+        // "定位中"空态下刷新按钮的转圈代表定位流程本身，不绕过定位去拉保底城市的天气
+        if (this.emptyMode) {
+            return;
+        }
         if (this.cities.isEmpty() || this.index < 0 || this.index >= this.cities.size()) {
             return;
         }

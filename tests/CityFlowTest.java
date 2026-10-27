@@ -83,7 +83,9 @@ public class CityFlowTest {
         if (cities.isEmpty()) { index = 0; showCity(); return; }
         int r = resolveIndex();
         if (oldKey != null && !oldKey.equals(cities.get(r).key())) { transitionTo(r); return; }
-        index = r; userNavigated = true; showCity();
+        index = r; userNavigated = true;
+        currentKey = cities.get(r).key();   // 返回时 currentKey 与显示的城对齐
+        showCity();
     }
     static void transitionTo(int i) {
         if (switching) { applyIndex(i); showCity(); return; }
@@ -131,14 +133,14 @@ public class CityFlowTest {
         locateBusy = true; spinCount++;    // locateHere
         onPause();                         // 进城市页
         City sh = new City("上海", false);
-        addCity(sh);                       // 点添加
-        onActivityResult();                // 回主页
-        check("上海".equals(rendered), "A2 添加后应显示上海，实际 " + rendered);
+        addCity(sh);                       // 点添加（留在添加页，不切当前城）
+        onActivityResult();                // 用户手动返回主页
+        check("北京".equals(rendered), "A2 添加不切城，应仍显示北京，实际 " + rendered);
         // 定位回调到达
         City loc = new City("杭州", true);
         locateBusy = false; spinCount--;   // endLocateUi
         applyLocated(loc, false);
-        check("上海".equals(rendered), "A3 定位到达后应仍停在用户添加的上海，实际 " + rendered);
+        check("北京".equals(rendered), "A3 静默定位不抢页，应仍显示北京，实际 " + rendered);
         check(cities.get(0).located, "A4 定位城应置顶");
         check(cities.size() == 3, "A5 共 3 城，实际 " + cities.size());
 
@@ -153,9 +155,9 @@ public class CityFlowTest {
         onPause();
         addCity(new City("广州", false));
         onActivityResult();
-        check("广州".equals(rendered), "B2 添加后应显示广州，实际 " + rendered);
+        check("杭州".equals(rendered), "B2 添加不切城，应仍显示定位城杭州，实际 " + rendered);
         applyLocated(new City("杭州", true), false);
-        check("广州".equals(rendered), "B3 静默定位后应仍在广州，实际 " + rendered);
+        check("杭州".equals(rendered), "B3 静默定位后应仍在杭州，实际 " + rendered);
 
         /* 场景 C：手动点定位应切过去 */
         System.out.println("[C] 手动定位");
@@ -195,12 +197,10 @@ public class CityFlowTest {
         System.out.println(fail == 0 ? "ALL PASS" : "FAILED " + fail);
     }
 
-    /* CityActivity.addCity：照抄真实代码 */
+    /* CityActivity.addCity：照抄真实代码——添加后留在添加页，不切当前城、不结束本页 */
     static void addCity(City city) {
         if (manualQuotaUsed() >= MAX_CITIES - 1) return;
         for (City c : cities) if (c.key().equals(city.key())) return;
         cities.add(city);
-        currentIndex = cities.size() - 1;
-        currentKey = city.key();
     }
 }

@@ -88,6 +88,8 @@ public class MainActivity extends Activity {
     private boolean locateBusy = false;
     /* 用户在本会话内手动切过/选过/添加过城市：定位结果不再抢走当前页 */
     private boolean userNavigated = false;
+    /* 主页滚动容器。每次回到可见都拉回顶部，上次停留的滚动位置不该带进下一次 */
+    private ScrollView scroller;
     /* 定位成功自带一次闪动，这一次不再叠加淡入 */
     private boolean suppressFadeIn = false;
     private ObjectAnimator spinAnim;
@@ -148,7 +150,8 @@ public class MainActivity extends Activity {
             if (this.headerBar != null) {
                 this.headerBar.setBackground(this.headerBg);
             }
-            ((ScrollView) findViewById(R.id.scroller)).setOnScrollChangeListener(new View.OnScrollChangeListener() { // from class: com.lumina.weather.MainActivity.11
+            this.scroller = (ScrollView) findViewById(R.id.scroller);
+            this.scroller.setOnScrollChangeListener(new View.OnScrollChangeListener() { // from class: com.lumina.weather.MainActivity.11
                 @Override // android.view.View.OnScrollChangeListener
                 public void onScrollChange(View view, int i, int i2, int i3, int i4) {
                     MainActivity.this.headerBg.setAlpha(Math.min(255, i2 * 3));
@@ -235,7 +238,20 @@ public class MainActivity extends Activity {
         }
         this.index = iResolveIndex;
         this.userNavigated = true;
+        // 添加页现在留在原页、不再切城，返回时 currentKey 可能还空着，
+        // 与本次实际显示的城对齐，别让指针悬空
+        Prefs.get(this).setCurrentKey(this.cities.get(iResolveIndex).key());
         showCity();
+    }
+
+    @Override // android.app.Activity
+    protected void onStart() {
+        super.onStart();
+        // 点图标进来、从城市页返回，主页一律从顶部开始：
+        // 上次停留的滚动位置会让首屏内容被顶出去一截，顶部横幅提前露出来
+        if (this.scroller != null) {
+            this.scroller.scrollTo(0, 0);
+        }
     }
 
     @Override // android.app.Activity

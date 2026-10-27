@@ -51,6 +51,8 @@ public class CityActivity extends Activity {
     private int dragIndex = -1;
     private float dragStartY;
     private float rowDownY;
+    /* 按下时手指到行中心的距离。拖动中「手指位置 + 此偏移」即行中心，判定不再逐格滞后 */
+    private float dragGrabOffset;
 
     /** 拖动中的行跟手；未拖动时按下只做记录，事件放行给长按与点击 */
     private final View.OnTouchListener rowTouch = new View.OnTouchListener() { // from class: com.lumina.weather.CityActivity.6
@@ -208,6 +210,9 @@ public class CityActivity extends Activity {
         this.dragView = view;
         this.dragIndex = indexOfChild;
         this.dragStartY = this.rowDownY;
+        int[] iArr = new int[2];
+        view.getLocationOnScreen(iArr);
+        this.dragGrabOffset = (iArr[1] + (view.getHeight() / 2)) - this.rowDownY;
         view.animate().scaleX(1.03f).scaleY(1.03f).alpha(0.9f).setDuration(120L).setInterpolator(new DecelerateInterpolator()).start();
         // 拖动期间不让 ScrollView 抢走后续事件
         view.getParent().requestDisallowInterceptTouchEvent(true);
@@ -216,25 +221,29 @@ public class CityActivity extends Activity {
     private void onDragMove(float rawY) {
         float f = rawY - this.dragStartY;
         this.dragView.setTranslationY(f);
-        int top = this.dragView.getTop() + ((int) f) + (this.dragView.getHeight() / 2);
+        // 手指直接映射目标行：行跟随手指，手指（加固定抓握偏移）落到哪行的中心带，
+        // 就一次换到哪行。原先按拖动行中心逐格越线，快速拖动时行跟不上手、只能一格一格挪
+        int[] iArr = new int[2];
+        this.cityList.getLocationOnScreen(iArr);
+        int dragCenter = (((int) (rawY + this.dragGrabOffset)) - iArr[1]);
+        // 定位城固定首位时第 0 行不参与；没有定位城时第 0 行也是普通城，可以换入
+        int first = this.cities.get(0).located ? 1 : 0;
         int i = this.dragIndex;
-        for (int i2 = 1; i2 < this.cityList.getChildCount(); i2++) {
+        for (int i2 = first; i2 < this.cityList.getChildCount(); i2++) {
             if (i2 == this.dragIndex) {
                 continue;
             }
             View childAt = this.cityList.getChildAt(i2);
             int height = childAt.getTop() + (childAt.getHeight() / 2);
-            if (this.dragIndex < i2 && top > height) {
+            if (this.dragIndex < i2 && dragCenter > height) {
                 i = Math.max(i, i2);
-            }
-            if (this.dragIndex > i2 && top < height) {
+            } else if (this.dragIndex > i2 && dragCenter < height) {
                 i = Math.min(i, i2);
             }
         }
         // 手指贴近上下边缘时列表自动滚动；滚动量由监听器补回基准，行保持贴手
         ScrollView scrollView = this.cityScroll;
         if (scrollView != null) {
-            int[] iArr = new int[2];
             scrollView.getLocationOnScreen(iArr);
             if (rawY < iArr[1] + 140) {
                 scrollView.smoothScrollBy(0, -16);
@@ -440,13 +449,13 @@ public class CityActivity extends Activity {
             viewInflate.setOnClickListener(new View.OnClickListener() { // from class: com.lumina.weather.CityActivity.7
                 @Override // android.view.View.OnClickListener
                 public void onClick(View view) {
-                    CityActivity.this.addCity(city);
+                    CityActivity.this.addCity(city, viewInflate);
                 }
             });
             imageView.setOnClickListener(new View.OnClickListener() { // from class: com.lumina.weather.CityActivity.8
                 @Override // android.view.View.OnClickListener
                 public void onClick(View view) {
-                    CityActivity.this.addCity(city);
+                    CityActivity.this.addCity(city, viewInflate);
                 }
             });
             this.searchList.addView(viewInflate);
@@ -461,7 +470,7 @@ public class CityActivity extends Activity {
     }
 
     /* JADX INFO: Access modifiers changed from: private */
-    public void addCity(Models.City city) {
+    public void addCity(Models.City city, View rowView) {
         // 名额 1+9：定位城特殊置顶、独占一个槽位，手动城市最多 9 个
         if (Prefs.manualQuotaUsed(this.cities) >= Prefs.MAX_CITIES - 1) {
             toast("手动城市最多 " + (Prefs.MAX_CITIES - 1) + " 个，定位城市不占名额");
@@ -477,10 +486,18 @@ public class CityActivity extends Activity {
         this.cities.add(city);
         Prefs prefs = Prefs.get(this);
         prefs.saveCities(this.cities);
-        prefs.setCurrentIndex(this.cities.size() - 1);
-        prefs.setCurrentKey(city.key());
+        // 留在添加页：不切当前城、不结束本页；setResult 让主页在返回时统一重载
         setResult(-1);
-        finish();
+        toast("已添加 " + city.name);
+        renderCities();
+        if (rowView != null) {
+            rowView.animate().alpha(0.0f).setDuration(140L).withEndAction(new Runnable() { // from class: com.lumina.weather.CityActivity.10
+                @Override // java.lang.Runnable
+                public void run() {
+                    CityActivity.this.searchList.removeView(rowView);
+                }
+            }).start();
+        }
     }
 
     /* JADX INFO: Access modifiers changed from: private */

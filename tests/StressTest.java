@@ -165,6 +165,7 @@ public class StressTest {
             showCity(seq);
         } else {
             index = r;
+            currentKey = cities.get(r).key();   // 返回时 currentKey 与显示的城对齐
             showCity(seq);
         }
     }
@@ -176,7 +177,7 @@ public class StressTest {
         if (manual >= 9) return;
         for (City c : cities) if (c.key().equals(city.key())) return;
         cities.add(city);
-        currentKey = city.key();
+        // 新行为：添加后留在添加页、不切当前城；这里的返回模拟用户随后手动回主页
         onActivityOk(seq);
     }
     static void removeCity(int i, String seq) {

@@ -82,6 +82,8 @@ public class MainActivity extends Activity {
     private boolean switching = false;
     /* 当前显示的是"正在获取天气…"占位，数据回来时要淡入 */
     private boolean placeholder = false;
+    /* 首屏停在"定位中"的空态：定位失败要提示，渲染出真实数据即退出 */
+    private boolean emptyMode = false;
     /* 定位成功自带一次闪动，这一次不再叠加淡入 */
     private boolean suppressFadeIn = false;
     private ObjectAnimator spinAnim;
@@ -151,9 +153,11 @@ public class MainActivity extends Activity {
             this.cities = Prefs.get(this).getCities();
             this.index = Prefs.get(this).resolveIndex(this.cities);
             // 进 App 就落在定位城：定位城固定首位，只要它在就直接显示，不等定位回来
+            boolean hasLocated = false;
             for (int i3 = 0; i3 < this.cities.size(); i3++) {
                 if (this.cities.get(i3).located) {
                     this.index = i3;
+                    hasLocated = true;
                     break;
                 }
             }
@@ -189,7 +193,13 @@ public class MainActivity extends Activity {
                     }
                 });
             }
-            showCity();
+            if (hasLocated) {
+                showCity();
+            } else {
+                // 首装或定位城被删：首屏先定位，不落在保底的北京上。
+                // 北京垫在列表里，左右滑动或去城市页仍能看到
+                showEmptyState();
+            }
             // 进 App 自动定位一次：定位城已在就静默更新数据，不在（首装/被删）才置顶切入；
             // 未授权时走系统权限弹窗，拒绝则停留当前城市
             locateHere(false);
@@ -326,6 +336,7 @@ public class MainActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void showCity() {
+        this.emptyMode = false;
         if (this.cities.isEmpty()) {
             showEmptyState();
             return;
@@ -371,6 +382,7 @@ public class MainActivity extends Activity {
 
     /** 列表为空（首装或删光）：占位引导定位，成功后 applyLocated 建立第一城 */
     private void showEmptyState() {
+        this.emptyMode = true;
         this.placeholder = true;
         this.lastBundle = null;
         this.lastFull = 0L;
@@ -482,8 +494,8 @@ public class MainActivity extends Activity {
                 @Override // com.lumina.weather.util.Locator.Callback
                 public void onError(String str) {
                     MainActivity.this.endLocateUi();
-                    // 手动点的定位必报错；列表为空时页面停在"定位中"，失败也得说一声
-                    if (manual || MainActivity.this.cities.isEmpty()) {
+                    // 手动点的定位必报错；首屏停在"定位中"时失败也得说一声（用户还可滑动先看保底城市）
+                    if (manual || MainActivity.this.emptyMode) {
                         MainActivity.this.toast(str);
                     }
                 }
@@ -760,6 +772,7 @@ public class MainActivity extends Activity {
     public void render(Models.Bundle bundle) {
         boolean z = this.placeholder;
         this.placeholder = false;
+        this.emptyMode = false;
         // 同城刷新才让图表从旧值过渡；换城时视图是复用的，从上一城的值渐变过来会错
         boolean zSameCity = this.lastBundle != null && this.lastBundle.city != null && bundle.city != null && this.lastBundle.city.key().equals(bundle.city.key());
         this.lastBundle = bundle;

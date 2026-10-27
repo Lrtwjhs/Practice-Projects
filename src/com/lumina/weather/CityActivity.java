@@ -221,8 +221,9 @@ public class CityActivity extends Activity {
     private void onDragMove(float rawY) {
         float f = rawY - this.dragStartY;
         this.dragView.setTranslationY(f);
-        // 手指直接映射目标行：行跟随手指，手指（加固定抓握偏移）落到哪行的中心带，
-        // 就一次换到哪行。原先按拖动行中心逐格越线，快速拖动时行跟不上手、只能一格一格挪
+        // 手指直接映射目标行：行跟随手指，手指（加固定抓握偏移）落到哪行的区间内，
+        // 行就换到哪行。原按「越过目标行中心」判定要过半行才响应，快拖时永远慢一拍。
+        // 下行用上边界、上行用下边界，天然形成整行宽的滞回带，不会在边界抖动
         int[] iArr = new int[2];
         this.cityList.getLocationOnScreen(iArr);
         int dragCenter = (((int) (rawY + this.dragGrabOffset)) - iArr[1]);
@@ -234,10 +235,9 @@ public class CityActivity extends Activity {
                 continue;
             }
             View childAt = this.cityList.getChildAt(i2);
-            int height = childAt.getTop() + (childAt.getHeight() / 2);
-            if (this.dragIndex < i2 && dragCenter > height) {
+            if (this.dragIndex < i2 && dragCenter > childAt.getTop()) {
                 i = Math.max(i, i2);
-            } else if (this.dragIndex > i2 && dragCenter < height) {
+            } else if (this.dragIndex > i2 && dragCenter < childAt.getTop() + childAt.getHeight()) {
                 i = Math.min(i, i2);
             }
         }

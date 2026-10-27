@@ -150,6 +150,10 @@ public class MainActivity extends Activity {
             if (this.headerBar != null) {
                 this.headerBar.setBackground(this.headerBg);
             }
+            // 顶栏横幅只在往下滚动后渐显（alpha = 滚动量×3，封顶 255）。
+            // ColorDrawable 初始是不透明的，不显式置 0 的话首屏就压着一条深色横幅，
+            // 和整屏天空图割裂——必须在挂上背景的当下归零
+            this.headerBg.setAlpha(0);
             this.scroller = (ScrollView) findViewById(R.id.scroller);
             this.scroller.setOnScrollChangeListener(new View.OnScrollChangeListener() { // from class: com.lumina.weather.MainActivity.11
                 @Override // android.view.View.OnScrollChangeListener

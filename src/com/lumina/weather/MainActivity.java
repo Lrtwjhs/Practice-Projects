@@ -180,6 +180,9 @@ public class MainActivity extends Activity {
                 });
             }
             showCity();
+            // 进 App 自动定位一次：定位城固定首位，每次启动都刷新保位；
+            // 未授权时会走系统的权限弹窗，拒绝则停留当前城市
+            locateHere();
             return;
         }
         finish();

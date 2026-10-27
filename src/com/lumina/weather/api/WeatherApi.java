@@ -144,17 +144,39 @@ public class WeatherApi {
         return str.endsWith("街道") || str.endsWith("乡") || str.endsWith("镇");
     }
 
-    public static Models.City reverseGeocode(double d, double d2) throws Exception {
-        JSONObject jSONObject = new JSONObject(Http.get(String.format(Locale.US, "https://api-bdc.io/data/reverse-geocode-client?latitude=%f&longitude=%f&localityLanguage=zh-Hans", Double.valueOf(d), Double.valueOf(d2)), 5000, 5000));
+    public static Models.City reverseGeocode(double d, double d2) {
+        Models.City city = new Models.City();
+        city.lat = d;
+        city.lon = d2;
+        city.located = true;
+        // 主源 api-bdc.io
+        try {
+            Models.City c = parseBdc(new JSONObject(Http.get(String.format(Locale.US, "https://api-bdc.io/data/reverse-geocode-client?latitude=%f&longitude=%f&localityLanguage=zh-Hans", Double.valueOf(d), Double.valueOf(d2)), 5000, 5000)), city);
+            if (c != null) {
+                return c;
+            }
+        } catch (Exception e) {
+        }
+        // 备源 photon（OSM 数据，免 key）
+        try {
+            Models.City c = parsePhoton(new JSONObject(Http.get(String.format(Locale.US, "https://photon.komoot.io/reverse?lon=%f&lat=%f&lang=zh", Double.valueOf(d2), Double.valueOf(d)), 5000, 5000)), city);
+            if (c != null) {
+                return c;
+            }
+        } catch (Exception e2) {
+        }
+        // 兜底：反查服务都不可用时用坐标兜住，保证「已定位到」永远有下文
+        city.name = "当前位置";
+        city.detail = String.format(Locale.US, "%.2f°N %.2f°E", d, d2);
+        return city;
+    }
+
+    private static Models.City parseBdc(JSONObject jSONObject, Models.City city) {
         String strOptString = jSONObject.optString("countryName", "");
         String strOptString2 = jSONObject.optString("principalSubdivision", "");
         String strOptString3 = jSONObject.optString("city", "");
         String strOptString4 = jSONObject.optString("locality", "");
         String[] strArr = pickLastLevels(jSONObject.optJSONObject("localityInfo"), strOptString);
-        Models.City city = new Models.City();
-        city.lat = d;
-        city.lon = d2;
-        city.located = true;
         city.country = strOptString;
         if (!strArr[0].isEmpty()) {
             if (isStreetLevel(strArr[0]) && !strArr[1].isEmpty()) {
@@ -176,7 +198,32 @@ public class WeatherApi {
         } else if (!strOptString2.isEmpty()) {
             city.name = strOptString2;
         } else {
-            city.name = "当前位置";
+            return null;
+        }
+        return city;
+    }
+
+    private static Models.City parsePhoton(JSONObject jSONObject, Models.City city) {
+        JSONArray jSONArray = jSONObject.optJSONArray("features");
+        if (jSONArray == null || jSONArray.length() == 0) {
+            return null;
+        }
+        JSONObject jSONObjectProps = jSONArray.optJSONObject(0).optJSONObject("properties");
+        String strName = jSONObjectProps.optString("name", "");
+        String strCity = jSONObjectProps.optString("city", "");
+        String strState = jSONObjectProps.optString("state", "");
+        String strCountry = jSONObjectProps.optString("country", "");
+        city.country = strCountry;
+        if (!strCity.isEmpty()) {
+            city.name = strCity;
+            city.admin = strState;
+        } else if (!strName.isEmpty()) {
+            city.name = strName;
+            city.admin = strState;
+        } else if (!strState.isEmpty()) {
+            city.name = strState;
+        } else {
+            return null;
         }
         return city;
     }

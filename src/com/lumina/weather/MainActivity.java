@@ -455,6 +455,19 @@ public class MainActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void applyLocated(final Models.City city, final boolean manual) {
+        if (this.switching) {
+            // 切城平移动画进行中，内容层正在被截图盖着；此刻落定位结果会在两张"纸"之间闪换。
+            // 等动画结束后再应用
+            this.btnRefresh.postDelayed(new Runnable() { // from class: com.lumina.weather.MainActivity.11
+                @Override // java.lang.Runnable
+                public void run() {
+                    if (!MainActivity.this.isFinishing()) {
+                        MainActivity.this.applyLocated(city, manual);
+                    }
+                }
+            }, 360L);
+            return;
+        }
         this.cities = Prefs.get(this).getCities();
         int i = -1;
         for (int i2 = 0; i2 < this.cities.size(); i2++) {

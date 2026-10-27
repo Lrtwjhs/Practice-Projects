@@ -50,8 +50,15 @@ public class Prefs {
         } catch (Exception e) {
         }
         boolean changed = false;
-        // 不再有常驻城市：列表可以为空，进 App 由定位建立第一个城市。
-        // 旧版本存下的北京按普通城市对待，可删除、可拖动
+        // 首装保底：只在这台机第一次建立城市列表时补一个北京垫底，
+        // 定位成功后置顶到首位、北京顺延第二。之后用户删光不会再生——
+        // 那时走主页"定位中"引导，由定位重建。北京是普通城市，可删可拖。
+        if (arrayList.isEmpty() && !this.sp.getBoolean("bootstrapped", false)) {
+            arrayList.add(defaultCity());
+            this.sp.edit().putBoolean("bootstrapped", true).apply();
+            changed = true;
+        }
+        // 总数上限 10 = 定位城 1 + 手动城市 9，定位城单独占一个槽位
         if (arrayList.size() > MAX_CITIES) {
             arrayList = new ArrayList<>(arrayList.subList(0, MAX_CITIES));
             changed = true;
@@ -60,6 +67,17 @@ public class Prefs {
             saveCities(arrayList);
         }
         return arrayList;
+    }
+
+    /** 手动城市名额：总数减去定位城（定位城特殊，不占手动名额） */
+    public static int manualQuotaUsed(ArrayList<Models.City> arrayList) {
+        int n = arrayList.size();
+        for (Models.City city : arrayList) {
+            if (city.located) {
+                n--;
+            }
+        }
+        return n;
     }
 
     public void saveCities(ArrayList<Models.City> arrayList) {

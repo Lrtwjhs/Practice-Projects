@@ -454,8 +454,9 @@ public class CityActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void addCity(Models.City city) {
-        if (this.cities.size() >= Prefs.MAX_CITIES) {
-            toast("最多保存 " + Prefs.MAX_CITIES + " 个城市，请先删除一个");
+        // 名额 1+9：定位城特殊置顶、独占一个槽位，手动城市最多 9 个
+        if (Prefs.manualQuotaUsed(this.cities) >= Prefs.MAX_CITIES - 1) {
+            toast("手动城市最多 " + (Prefs.MAX_CITIES - 1) + " 个，定位城市不占名额");
             return;
         }
         Iterator<Models.City> it = this.cities.iterator();
@@ -516,10 +517,7 @@ public class CityActivity extends Activity {
             this.cities.remove(i);
             this.cities.add(0, city);
         } else {
-            if (this.cities.size() >= Prefs.MAX_CITIES) {
-                toast("已满 " + Prefs.MAX_CITIES + " 个城市，请先删除一个");
-                return;
-            }
+            // 定位城独占槽位不占手动名额：9 手动 + 1 定位恰为上限，无需拒绝
             this.cities.add(0, city);
         }
         Prefs prefs = Prefs.get(this);

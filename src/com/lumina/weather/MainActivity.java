@@ -555,10 +555,7 @@ public class MainActivity extends Activity {
             cityOld = this.cities.get(i);
             this.cities.set(i, city);
         } else {
-            if (this.cities.size() >= Prefs.MAX_CITIES) {
-                toast("已满 " + Prefs.MAX_CITIES + " 个城市，请先删除一个");
-                return;
-            }
+            // 定位城独占槽位不占手动名额：9 手动 + 1 定位恰为上限，无需拒绝
             cityOld = null;
             this.cities.add(0, city);
         }

@@ -164,8 +164,14 @@ public class Models {
         }
 
         public static Bundle fromJson(JSONObject jSONObject) {
+            JSONObject jSONObjectCity = jSONObject.optJSONObject("city");
+            if (jSONObjectCity == null) {
+                // 缺城市字段的缓存无意义：交回 null 让上层重新请求，
+                // 原先会在这里 NPE 然后被 loadWeatherCache 静默吞掉，看着像"缓存永远不生效"
+                return null;
+            }
             Bundle bundle = new Bundle();
-            bundle.city = City.fromJson(jSONObject.optJSONObject("city"));
+            bundle.city = City.fromJson(jSONObjectCity);
             bundle.fetchTime = jSONObject.optLong("fetchTime");
             JSONObject jSONObjectOptJSONObject = jSONObject.optJSONObject("current");
             if (jSONObjectOptJSONObject != null) {

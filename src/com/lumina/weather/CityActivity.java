@@ -163,11 +163,13 @@ public class CityActivity extends Activity {
         Prefs prefs = Prefs.get(this);
         Models.City cityRemove = this.cities.remove(i);
         int currentIndex = prefs.getCurrentIndex();
-        if (currentIndex >= this.cities.size()) {
-            currentIndex = 0;
-        }
+        // 先按删除位置平移，再按新长度兜底。
+        // 反过来的话，删掉前面的城市时旧索引可能已越过新长度，被误判成"删的是末尾"而重置到首个城市。
         if (i < currentIndex) {
             currentIndex--;
+        }
+        if (currentIndex < 0 || currentIndex >= this.cities.size()) {
+            currentIndex = 0;
         }
         prefs.setCurrentIndex(currentIndex);
         if (prefs.getCurrentKey().equals(cityRemove.key())) {

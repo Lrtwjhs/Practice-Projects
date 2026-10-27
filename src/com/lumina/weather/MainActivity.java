@@ -1,6 +1,7 @@
 package com.lumina.weather;
 
 import android.animation.ObjectAnimator;
+import android.animation.PropertyValuesHolder;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Intent;
@@ -16,6 +17,7 @@ import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
@@ -83,6 +85,7 @@ public class MainActivity extends Activity {
     /* 定位成功自带一次闪动，这一次不再叠加淡入 */
     private boolean suppressFadeIn = false;
     private ObjectAnimator spinAnim;
+    private ObjectAnimator breatheAnim;
     private long lastFull = 0;
     private long tickPauseUntil = 0;
     private String lastDateLine = "";
@@ -236,6 +239,9 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (this.locator != null) {
             this.locator.stop();
+        }
+        if (this.breatheAnim != null) {
+            this.breatheAnim.cancel();
         }
         this.ui.removeCallbacks(this.ticker);
         super.onDestroy();
@@ -444,12 +450,37 @@ public class MainActivity extends Activity {
         }
         // 定位期间只在页面内提示，不弹 Toast（避免占住 Toast 队列，导致成功提示延迟）
         beginSpin();
-        this.ivLocated.setAlpha(0.4f);
+        startBreathe();
         this.locator.start();
     }
 
+    /**
+     * 定位图标的呼吸脉动：保持全亮，缩放 1 → 0.85 → 1 缓慢往复，像"工作中"的心跳。
+     * 原先是 alpha 压到 0.4 的变暗，深色底上像图标被禁用了，语义是负向的。
+     */
+    private void startBreathe() {
+        this.ivLocated.setAlpha(0.9f);
+        if (this.breatheAnim == null) {
+            this.breatheAnim = ObjectAnimator.ofPropertyValuesHolder(this.ivLocated,
+                    PropertyValuesHolder.ofFloat(View.SCALE_X, 1.0f, 0.85f),
+                    PropertyValuesHolder.ofFloat(View.SCALE_Y, 1.0f, 0.85f));
+            this.breatheAnim.setDuration(600L);
+            this.breatheAnim.setRepeatCount(ValueAnimator.INFINITE);
+            this.breatheAnim.setRepeatMode(ValueAnimator.REVERSE);
+            this.breatheAnim.setInterpolator(new AccelerateDecelerateInterpolator());
+        }
+        this.ivLocated.setScaleX(1.0f);
+        this.ivLocated.setScaleY(1.0f);
+        this.breatheAnim.start();
+    }
+
     private void endLocateUi() {
-        this.ivLocated.setAlpha(1.0f);
+        if (this.breatheAnim != null) {
+            this.breatheAnim.cancel();
+        }
+        this.ivLocated.setScaleX(1.0f);
+        this.ivLocated.setScaleY(1.0f);
+        this.ivLocated.setAlpha(0.9f);
         endSpin();
     }
 

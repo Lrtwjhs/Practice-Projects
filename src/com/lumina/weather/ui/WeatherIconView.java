@@ -107,6 +107,9 @@ public class WeatherIconView extends View {
         if (this.cross != null) {
             this.cross.cancel();
         }
+        // 交叉淡化被打断时必须落到终态：mix 停在中间值会被 onDraw 当成"还在过渡"，
+        // 画成两层半透明叠加且此后不再动。视图复用后这个残留会一直带着。
+        this.mix = 1.0f;
         super.onDetachedFromWindow();
     }
 

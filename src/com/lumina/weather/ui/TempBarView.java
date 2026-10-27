@@ -113,10 +113,19 @@ public class TempBarView extends View {
             @Override // android.animation.ValueAnimator.AnimatorUpdateListener
             public void onAnimationUpdate(ValueAnimator valueAnimator) {
                 float fFloatValue = ((Float) valueAnimator.getAnimatedValue()).floatValue();
-                TempBarView.this.curMin = TempBarView.this.fromMin + ((TempBarView.this.min - TempBarView.this.fromMin) * fFloatValue);
-                TempBarView.this.curMax = TempBarView.this.fromMax + ((TempBarView.this.max - TempBarView.this.fromMax) * fFloatValue);
-                TempBarView.this.curGMin = TempBarView.this.fromGMin + ((TempBarView.this.gMin - TempBarView.this.fromGMin) * fFloatValue);
-                TempBarView.this.curGMax = TempBarView.this.fromGMax + ((TempBarView.this.gMax - TempBarView.this.fromGMax) * fFloatValue);
+                if (fFloatValue >= 1.0f) {
+                    // 落点必须取精确的目标值：from + (to - from) * 1.0f 有浮点误差，
+                    // 差一点点就会让下次同值刷新不早退，白跑一遍看不见的动画
+                    TempBarView.this.curMin = TempBarView.this.min;
+                    TempBarView.this.curMax = TempBarView.this.max;
+                    TempBarView.this.curGMin = TempBarView.this.gMin;
+                    TempBarView.this.curGMax = TempBarView.this.gMax;
+                } else {
+                    TempBarView.this.curMin = TempBarView.this.fromMin + ((TempBarView.this.min - TempBarView.this.fromMin) * fFloatValue);
+                    TempBarView.this.curMax = TempBarView.this.fromMax + ((TempBarView.this.max - TempBarView.this.fromMax) * fFloatValue);
+                    TempBarView.this.curGMin = TempBarView.this.fromGMin + ((TempBarView.this.gMin - TempBarView.this.fromGMin) * fFloatValue);
+                    TempBarView.this.curGMax = TempBarView.this.fromGMax + ((TempBarView.this.gMax - TempBarView.this.fromGMax) * fFloatValue);
+                }
                 TempBarView.this.invalidate();
             }
         });

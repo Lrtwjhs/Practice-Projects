@@ -10,9 +10,14 @@ import java.util.zip.GZIPInputStream;
 /* JADX INFO: loaded from: C:\Users\Admin\AppData\Local\Temp\yunjia_apk\classes.dex */
 public class Http {
     public static String get(String str) throws IOException {
+        return get(str, 10000, 15000);
+    }
+
+    /** 反查地名这类轻量请求用短超时：网络不顺时 25 秒的默认超时会让人以为定位死了 */
+    public static String get(String str, int connectTimeout, int readTimeout) throws IOException {
         HttpURLConnection httpURLConnection = (HttpURLConnection) new URL(str).openConnection();
-        httpURLConnection.setConnectTimeout(10000);
-        httpURLConnection.setReadTimeout(15000);
+        httpURLConnection.setConnectTimeout(connectTimeout);
+        httpURLConnection.setReadTimeout(readTimeout);
         httpURLConnection.setRequestProperty("User-Agent", "LuminaWeather/1.0");
         httpURLConnection.setRequestProperty("Accept-Encoding", "gzip");
         // 天气数据要实时，不吃任何响应缓存

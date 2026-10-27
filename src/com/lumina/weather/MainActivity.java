@@ -534,10 +534,12 @@ public class MainActivity extends Activity {
                 }
             });
         }
-        // 定位期间只在页面内提示，不弹 Toast（避免占住 Toast 队列，导致成功提示延迟）
+        // 点下定位先给一句「正在定位…」：转圈和脉动太隐蔽，反查地名在网络不顺时
+        // 又可能要等几秒，用户无从确认刚才那一下有没有生效。成功/失败提示顺延 1~2 秒，可接受
         this.locateBusy = true;
         beginSpin();
         startBreathe();
+        toast("正在定位…");
         this.locator.start();
     }
 
@@ -574,14 +576,19 @@ public class MainActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void applyLocated(final Models.City city, final boolean manual) {
-        if (this.switching) {
+        applyLocatedInner(city, manual, 0);
+    }
+
+    private void applyLocatedInner(final Models.City city, final boolean manual, final int retry) {
+        if (this.switching && retry < 3) {
             // 切城平移动画进行中，内容层正在被截图盖着；此刻落定位结果会在两张"纸"之间闪换。
-            // 等动画结束后再应用
+            // 等动画结束后再应用；重试封顶 3 次——若 switching 因动画被取消等原因卡死，
+            // 兜底强切（最多闪一帧），好过定位结果和提示一起被无限吞掉
             this.btnRefresh.postDelayed(new Runnable() { // from class: com.lumina.weather.MainActivity.11
                 @Override // java.lang.Runnable
                 public void run() {
                     if (!MainActivity.this.isFinishing()) {
-                        MainActivity.this.applyLocated(city, manual);
+                        applyLocatedInner(city, manual, retry + 1);
                     }
                 }
             }, 360L);

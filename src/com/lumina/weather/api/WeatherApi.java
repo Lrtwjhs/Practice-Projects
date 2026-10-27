@@ -145,7 +145,7 @@ public class WeatherApi {
     }
 
     public static Models.City reverseGeocode(double d, double d2) throws Exception {
-        JSONObject jSONObject = new JSONObject(Http.get(String.format(Locale.US, "https://api-bdc.io/data/reverse-geocode-client?latitude=%f&longitude=%f&localityLanguage=zh-Hans", Double.valueOf(d), Double.valueOf(d2))));
+        JSONObject jSONObject = new JSONObject(Http.get(String.format(Locale.US, "https://api-bdc.io/data/reverse-geocode-client?latitude=%f&longitude=%f&localityLanguage=zh-Hans", Double.valueOf(d), Double.valueOf(d2)), 5000, 5000));
         String strOptString = jSONObject.optString("countryName", "");
         String strOptString2 = jSONObject.optString("principalSubdivision", "");
         String strOptString3 = jSONObject.optString("city", "");

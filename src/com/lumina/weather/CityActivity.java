@@ -246,15 +246,34 @@ public class CityActivity extends Activity {
     private void swapRows(int i, int i2) {
         // 两边都必须是"摘出再插入"的移位语义：相邻交换时与两端对调等价，
         // 跨多行时 Collections.swap 只换两端、中间不动，会和视图的移位错开
+        // 受影响区间 [min,max] 内所有行交换前先记 top，交换后逐行补偿：
+        // 只给末行补偿会在跨多行拖动时让中间行瞬移（模拟测试证实的硬跳）
+        int lo = Math.min(i, i2);
+        int hi = Math.max(i, i2);
+        View[] affected = new View[(hi - lo) + 1];
+        float[] oldTop = new float[affected.length];
+        for (int k = lo; k <= hi; k++) {
+            affected[k - lo] = this.cityList.getChildAt(k);
+            oldTop[k - lo] = affected[k - lo].getTop();
+        }
         Models.City cityRemove = this.cities.remove(i);
         this.cities.add(i2, cityRemove);
-        View childAt = this.cityList.getChildAt(i2);
-        float top = childAt.getTop();
-        View childAt2 = this.cityList.getChildAt(i);
-        this.cityList.removeView(childAt2);
-        this.cityList.addView(childAt2, i2);
-        childAt.setTranslationY(top - childAt.getTop());
-        childAt.animate().translationY(0.0f).setDuration(150L).setInterpolator(new DecelerateInterpolator()).start();
+        View dragRow = this.cityList.getChildAt(i);
+        this.cityList.removeView(dragRow);
+        this.cityList.addView(dragRow, i2);
+        for (int k2 = 0; k2 < affected.length; k2++) {
+            View row = affected[k2];
+            if (row == dragRow) {
+                // 基准已重置为当前手指位置，跟手位移清零，避免交换瞬间闪一帧
+                row.setTranslationY(0.0f);
+                continue;
+            }
+            float f = oldTop[k2] - row.getTop();
+            if (f != 0.0f) {
+                row.setTranslationY(f);
+                row.animate().translationY(0.0f).setDuration(150L).setInterpolator(new DecelerateInterpolator()).start();
+            }
+        }
     }
 
     private void endDrag() {

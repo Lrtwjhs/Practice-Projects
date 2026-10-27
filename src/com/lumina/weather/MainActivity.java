@@ -1,5 +1,7 @@
 package com.lumina.weather;
 
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -15,7 +17,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
-import android.view.animation.RotateAnimation;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.ImageView;
@@ -76,6 +78,11 @@ public class MainActivity extends Activity {
     private boolean loading = false;
     private boolean softLoading = false;
     private boolean switching = false;
+    /* 当前显示的是"正在获取天气…"占位，数据回来时要淡入 */
+    private boolean placeholder = false;
+    /* 定位成功自带一次闪动，这一次不再叠加淡入 */
+    private boolean suppressFadeIn = false;
+    private ObjectAnimator spinAnim;
     private long lastFull = 0;
     private long tickPauseUntil = 0;
     private String lastDateLine = "";
@@ -164,11 +171,19 @@ public class MainActivity extends Activity {
 
     @Override // android.app.Activity
     protected void onActivityResult(int i, int i2, Intent intent) {
-        if (i == REQ_CITY) {
-            this.cities = Prefs.get(this).getCities();
-            this.index = Prefs.get(this).resolveIndex(this.cities);
-            showCity();
+        if (i != REQ_CITY) {
+            return;
         }
+        int i3 = this.index;
+        this.cities = Prefs.get(this).getCities();
+        int iResolveIndex = Prefs.get(this).resolveIndex(this.cities);
+        if (iResolveIndex != i3 && i3 >= 0 && i3 < this.cities.size()) {
+            // 从城市页选完返回也走双页平移，原先是整屏瞬间替换
+            transitionTo(iResolveIndex, iResolveIndex > i3 ? 1 : -1);
+            return;
+        }
+        this.index = iResolveIndex;
+        showCity();
     }
 
     @Override // android.app.Activity
@@ -198,24 +213,36 @@ public class MainActivity extends Activity {
     }
 
     /* JADX INFO: Access modifiers changed from: private */
-    public void switchCity(final int i) {
+    public void switchCity(int i) {
         if (this.cities.size() <= 1 || this.switching) {
             return;
         }
-        this.index = ((this.index + i) + this.cities.size()) % this.cities.size();
-        Prefs.get(this).setCurrentIndex(this.index);
-        Prefs.get(this).setCurrentKey(this.cities.get(this.index).key());
-        final int width = this.root.getWidth();
-        final int height = this.root.getHeight();
-        if (width <= 0 || height <= 0) {
+        transitionTo(((this.index + i) + this.cities.size()) % this.cities.size(), i);
+    }
+
+    /**
+     * 换城统一入口：先截图当前页，再渲染新城市，两张"纸"同步平移。
+     * 左右滑动、从城市页返回都走这里，方向由调用方决定。
+     */
+    private void transitionTo(final int i, final int i2) {
+        if (this.switching) {
+            applyIndex(i);
             showCity();
             return;
         }
-        Bitmap bitmapCreateBitmap;
-        try {
-            bitmapCreateBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-            this.root.draw(new Canvas(bitmapCreateBitmap));
-        } catch (Throwable th) {
+        int width = this.root.getWidth();
+        int height = this.root.getHeight();
+        Bitmap bitmapCreateBitmap = null;
+        if (width > 0 && height > 0) {
+            try {
+                bitmapCreateBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                this.root.draw(new Canvas(bitmapCreateBitmap));
+            } catch (Throwable th) {
+                bitmapCreateBitmap = null;
+            }
+        }
+        applyIndex(i);
+        if (bitmapCreateBitmap == null) {
             showCity();
             return;
         }
@@ -225,7 +252,7 @@ public class MainActivity extends Activity {
         sheet.setImageBitmap(bitmapOld);
         sheet.setScaleType(ImageView.ScaleType.FIT_XY);
         this.root.addView(sheet, new FrameLayout.LayoutParams(width, height));
-        final float shift = width * i;
+        final float shift = width * i2;
         this.content.setTranslationX(shift);
         if (this.headerBar != null) {
             this.headerBar.setTranslationX(shift);
@@ -247,6 +274,13 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void applyIndex(int i) {
+        this.index = i;
+        Prefs prefs = Prefs.get(this);
+        prefs.setCurrentIndex(i);
+        prefs.setCurrentKey(this.cities.get(i).key());
+    }
+
     /* JADX INFO: Access modifiers changed from: private */
     public void showCity() {
         Models.City city = this.cities.get(this.index);
@@ -255,6 +289,7 @@ public class MainActivity extends Activity {
             this.lastFull = bundleLoadWeatherCache.fetchTime;
             render(bundleLoadWeatherCache);
         } else {
+            this.placeholder = true;
             this.lastBundle = null;
             this.lastFull = 0L;
             this.tvCity.setText(displayName(city));
@@ -275,10 +310,40 @@ public class MainActivity extends Activity {
     }
 
     private void spinRefresh() {
-        RotateAnimation rotateAnimation = new RotateAnimation(0.0f, 360.0f, 1, 0.5f, 1, 0.5f);
-        rotateAnimation.setDuration(600L);
-        rotateAnimation.setRepeatCount(-1);
-        this.btnRefresh.startAnimation(rotateAnimation);
+        if (this.spinAnim == null) {
+            this.spinAnim = ObjectAnimator.ofFloat(this.btnRefresh, "rotation", 0.0f, 360.0f);
+            this.spinAnim.setDuration(600L);
+            this.spinAnim.setRepeatCount(ValueAnimator.INFINITE);
+            this.spinAnim.setInterpolator(new LinearInterpolator());
+        }
+        if (!this.spinAnim.isStarted()) {
+            this.spinAnim.start();
+        }
+    }
+
+    /**
+     * 停止旋转：先把这一圈平滑补完再归位。
+     * 原来直接 clearAnimation()，图标会瞬间跳回 0°，看起来像卡了一下。
+     */
+    private void stopSpin() {
+        if (this.spinAnim != null && this.spinAnim.isStarted()) {
+            this.spinAnim.cancel();
+        }
+        float rotation = this.btnRefresh.getRotation() % 360.0f;
+        if (rotation < 0.0f) {
+            rotation += 360.0f;
+        }
+        if (rotation < 0.5f || rotation > 359.5f) {
+            this.btnRefresh.setRotation(0.0f);
+            return;
+        }
+        this.btnRefresh.setRotation(rotation);
+        this.btnRefresh.animate().rotation(360.0f).setDuration(Math.max(40L, Math.round((360.0f - rotation) / 0.6f))).withEndAction(new Runnable() { // from class: com.lumina.weather.MainActivity.12
+            @Override // java.lang.Runnable
+            public void run() {
+                MainActivity.this.btnRefresh.setRotation(0.0f);
+            }
+        }).start();
     }
 
     private String displayName(Models.City city) {
@@ -328,7 +393,7 @@ public class MainActivity extends Activity {
 
     private void endLocateUi() {
         this.ivLocated.setAlpha(1.0f);
-        this.btnRefresh.clearAnimation();
+        stopSpin();
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -367,8 +432,11 @@ public class MainActivity extends Activity {
         this.lastFull = 0L;
         this.tickPauseUntil = 0L;
         // 先落数据、再闪一次：保证"闪"与"已定位"同时发生
-        this.btnRefresh.clearAnimation();
+        stopSpin();
+        // 定位成功自带闪动，这一轮的首屏淡入让位；同步渲染过后立刻复位，避免抑制到下一次
+        this.suppressFadeIn = true;
         showCity();
+        this.suppressFadeIn = false;
         this.content.animate().alpha(0.35f).setDuration(90L).withEndAction(new Runnable() { // from class: com.lumina.weather.MainActivity.10
             @Override // java.lang.Runnable
             public void run() {
@@ -405,7 +473,7 @@ public class MainActivity extends Activity {
                                 MainActivity.this.loading = false;
                                 MainActivity.this.lastFull = System.currentTimeMillis();
                                 MainActivity.this.tickPauseUntil = System.currentTimeMillis() + 21000;
-                                MainActivity.this.btnRefresh.clearAnimation();
+                                MainActivity.this.stopSpin();
                                 if (((Models.City) MainActivity.this.cities.get(MainActivity.this.index)).key().equals(city.key())) {
                                     MainActivity.this.render(bundleFetch);
                                 } else {
@@ -419,7 +487,7 @@ public class MainActivity extends Activity {
                             public void run() {
                                 MainActivity.this.loading = false;
                                 MainActivity.this.lastFull = System.currentTimeMillis();
-                                MainActivity.this.btnRefresh.clearAnimation();
+                                MainActivity.this.stopSpin();
                                 if (Prefs.get(MainActivity.this).loadWeatherCache(city.key()) == null) {
                                     MainActivity.this.toast("网络异常，无法获取天气数据");
                                     if (((Models.City) MainActivity.this.cities.get(MainActivity.this.index)).key().equals(city.key())) {
@@ -520,6 +588,8 @@ public class MainActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void render(Models.Bundle bundle) {
+        boolean z = this.placeholder;
+        this.placeholder = false;
         this.lastBundle = bundle;
         renderHeader(bundle);
         if (this.hourlyChart != null) {
@@ -529,6 +599,20 @@ public class MainActivity extends Activity {
         renderDetails(bundle);
         renderSun(bundle);
         renderLife(bundle);
+        if (z) {
+            fadeContentIn(0.55f);
+        }
+    }
+
+    /** 内容出现的唯一入口：占位态切到真实数据时淡入，定位闪动那一次跳过 */
+    private void fadeContentIn(float f) {
+        if (this.suppressFadeIn) {
+            this.suppressFadeIn = false;
+            this.content.setAlpha(1.0f);
+            return;
+        }
+        this.content.setAlpha(f);
+        this.content.animate().alpha(1.0f).setDuration(200L).setInterpolator(new DecelerateInterpolator()).start();
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -572,6 +656,7 @@ public class MainActivity extends Activity {
             this.ivBigIcon.setIcon(iType, current.isDay, true);
         }
         if (bundle.aqi.usAqi >= 0.0d) {
+            boolean z2 = this.tvAqi.getVisibility() != 0;
             this.tvAqi.setVisibility(0);
             int iAqiColor = Units.aqiColor(bundle.aqi.usAqi);
             this.tvAqi.setText("AQI " + Math.round(bundle.aqi.usAqi) + " · " + Units.aqiText(bundle.aqi.usAqi));
@@ -580,6 +665,13 @@ public class MainActivity extends Activity {
             gradientDrawable.setColor(Color.argb(60, Color.red(iAqiColor), Color.green(iAqiColor), Color.blue(iAqiColor)));
             gradientDrawable.setStroke((int) dp(1.0f), iAqiColor);
             this.tvAqi.setBackground(gradientDrawable);
+            if (z2) {
+                // 只在从无到有时淡入放大，数值刷新不重播
+                this.tvAqi.setAlpha(0.0f);
+                this.tvAqi.setScaleX(0.9f);
+                this.tvAqi.setScaleY(0.9f);
+                this.tvAqi.animate().alpha(1.0f).scaleX(1.0f).scaleY(1.0f).setDuration(160L).setInterpolator(new DecelerateInterpolator()).start();
+            }
         } else {
             this.tvAqi.setVisibility(8);
         }

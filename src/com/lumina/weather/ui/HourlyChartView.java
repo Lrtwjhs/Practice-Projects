@@ -13,11 +13,11 @@ import android.view.View;
 import com.lumina.weather.model.Models;
 import com.lumina.weather.util.WCode;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 
 /* JADX INFO: loaded from: C:\Users\Admin\AppData\Local\Temp\yunjia_apk\classes.dex */
 public class HourlyChartView extends View {
+    private static final int C_PRECIP = 0xFFB3E5FC;
     private int cnt;
     private boolean dayNow;
     private List<Models.Hourly> hours;
@@ -25,6 +25,22 @@ public class HourlyChartView extends View {
     private final Paint p;
     private float padH;
     private final Paint txt;
+    /* 几何与 Path 只在数据变化时重算：原先每帧都要算坐标、新建 Path 与渐变 */
+    private float[] xs;
+    private float[] ys;
+    private final Path linePath = new Path();
+    private final Path fillPath = new Path();
+    private LinearGradient fillShader;
+    private boolean geoReady;
+    private float textY;
+    private float lineTop;
+    private float lineHeight;
+    private float iconY;
+    private float iconSize;
+    private float precipY;
+    private float fillBottom;
+    private float pointR;
+    private float strokeW;
 
     public HourlyChartView(Context context) {
         super(context);
@@ -51,6 +67,17 @@ public class HourlyChartView extends View {
         this.padH = dp(16.0f);
         this.txt.setColor(-1);
         this.txt.setTextAlign(Paint.Align.CENTER);
+        // 纵向刻度全是固定 dp，构造时算一次即可，原来每帧要调十余次 applyDimension
+        this.textY = dp(16.0f);
+        this.lineTop = dp(46.0f);
+        this.lineHeight = dp(56.0f);
+        this.iconY = this.lineTop + this.lineHeight + dp(26.0f);
+        this.precipY = this.iconY + dp(24.0f);
+        this.fillBottom = this.lineTop + this.lineHeight + dp(8.0f);
+        this.iconSize = dp(26.0f);
+        this.pointR = dp(2.6f);
+        this.strokeW = dp(2.0f);
+        this.fillShader = new LinearGradient(0.0f, this.lineTop, 0.0f, this.fillBottom, Color.argb(90, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP);
     }
 
     private float dp(float f) {
@@ -64,6 +91,7 @@ public class HourlyChartView extends View {
         this.hours = list;
         this.dayNow = z;
         this.cnt = this.hours.size();
+        this.geoReady = false;
         requestLayout();
         invalidate();
     }
@@ -75,104 +103,80 @@ public class HourlyChartView extends View {
 
     @Override // android.view.View
     protected void onDraw(Canvas canvas) {
-        double d;
-        if (this.cnt != 0) {
-            getWidth();
-            getHeight();
-            double dMax = -1.7976931348623157E308d;
-            Iterator<Models.Hourly> it = this.hours.iterator();
-            double dMin = Double.MAX_VALUE;
-            while (true) {
-                d = dMax;
-                if (!it.hasNext()) {
-                    break;
-                }
-                Models.Hourly next = it.next();
-                dMin = Math.min(dMin, next.temp);
-                dMax = Math.max(d, next.temp);
+        if (this.cnt == 0) {
+            return;
+        }
+        ensureGeometry();
+        this.txt.setTextSize(dp(11.0f));
+        this.txt.setColor(Color.argb(200, 255, 255, 255));
+        for (int i = 0; i < this.cnt; i++) {
+            String str = this.hours.get(i).time;
+            if (i == 0) {
+                str = "现在";
+            } else if (str.length() >= 16) {
+                str = str.substring(11, 13) + "时";
             }
-            double d2 = d - dMin < 1.0d ? dMin + 1.0d : d;
-            float fDp = dp(16.0f);
-            float fDp2 = dp(46.0f);
-            float fDp3 = dp(56.0f);
-            float fDp4 = fDp2 + fDp3 + dp(26.0f);
-            float fDp5 = fDp4 + dp(24.0f);
-            float[] fArr = new float[this.cnt];
-            float[] fArr2 = new float[this.cnt];
-            int i = 0;
-            while (true) {
-                int i2 = i;
-                if (i2 >= this.cnt) {
-                    break;
-                }
-                fArr[i2] = this.padH + (i2 * this.itemW) + (this.itemW / 2.0f);
-                fArr2[i2] = ((1.0f - ((float) ((this.hours.get(i2).temp - dMin) / (d2 - dMin)))) * fDp3) + fDp2;
-                i = i2 + 1;
-            }
-            this.txt.setTextSize(dp(11.0f));
-            this.txt.setColor(Color.argb(200, 255, 255, 255));
-            int i3 = 0;
-            while (true) {
-                int i4 = i3;
-                if (i4 >= this.cnt) {
-                    break;
-                }
-                String str = this.hours.get(i4).time;
-                if (i4 == 0) {
-                    str = "现在";
-                } else if (str.length() >= 16) {
-                    str = str.substring(11, 13) + "时";
-                }
-                canvas.drawText(str, fArr[i4], fDp, this.txt);
-                i3 = i4 + 1;
-            }
-            Path path = new Path();
-            path.moveTo(fArr[0], fArr2[0]);
-            for (int i5 = 0; i5 < this.cnt - 1; i5++) {
-                float f = (fArr[i5] + fArr[i5 + 1]) / 2.0f;
-                float f2 = (fArr2[i5] + fArr2[i5 + 1]) / 2.0f;
-                if (i5 == 0) {
-                    path.quadTo(fArr[i5], fArr2[i5], f, f2);
-                } else {
-                    path.quadTo(fArr[i5], fArr2[i5], f, f2);
-                }
-            }
-            path.lineTo(fArr[this.cnt - 1], fArr2[this.cnt - 1]);
-            Path path2 = new Path(path);
-            path2.lineTo(fArr[this.cnt - 1], fDp2 + fDp3 + dp(8.0f));
-            path2.lineTo(fArr[0], fDp2 + fDp3 + dp(8.0f));
-            path2.close();
-            this.p.setShader(new LinearGradient(0.0f, fDp2, 0.0f, fDp2 + fDp3 + dp(8.0f), Color.argb(90, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP));
-            canvas.drawPath(path2, this.p);
-            this.p.setShader(null);
-            this.p.setColor(-1);
-            this.p.setStyle(Paint.Style.STROKE);
-            this.p.setStrokeWidth(dp(2.0f));
-            this.p.setStrokeCap(Paint.Cap.ROUND);
-            canvas.drawPath(path, this.p);
-            this.p.setStyle(Paint.Style.FILL);
-            this.txt.setTextSize(dp(12.0f));
-            int i6 = 0;
-            while (true) {
-                int i7 = i6;
-                if (i7 < this.cnt) {
-                    Models.Hourly hourly = this.hours.get(i7);
-                    canvas.drawCircle(fArr[i7], fArr2[i7], dp(2.6f), this.p);
-                    this.txt.setColor(-1);
-                    canvas.drawText(Math.round(hourly.temp) + "°", fArr[i7], fArr2[i7] - dp(8.0f), this.txt);
-                    IconPainter.draw(canvas, WCode.type(hourly.code), isHourDay(hourly.time), fArr[i7], fDp4, dp(26.0f), 0.0f);
-                    if (hourly.precipProb >= 20) {
-                        this.txt.setTextSize(dp(10.0f));
-                        this.txt.setColor(Color.parseColor("#B3E5FC"));
-                        canvas.drawText(hourly.precipProb + "%", fArr[i7], fDp5, this.txt);
-                        this.txt.setTextSize(dp(12.0f));
-                    }
-                    i6 = i7 + 1;
-                } else {
-                    return;
-                }
+            canvas.drawText(str, this.xs[i], this.textY, this.txt);
+        }
+        this.p.setShader(this.fillShader);
+        canvas.drawPath(this.fillPath, this.p);
+        this.p.setShader(null);
+        this.p.setColor(-1);
+        this.p.setStyle(Paint.Style.STROKE);
+        this.p.setStrokeWidth(this.strokeW);
+        this.p.setStrokeCap(Paint.Cap.ROUND);
+        canvas.drawPath(this.linePath, this.p);
+        this.p.setStyle(Paint.Style.FILL);
+        this.txt.setTextSize(dp(12.0f));
+        for (int i2 = 0; i2 < this.cnt; i2++) {
+            Models.Hourly hourly = this.hours.get(i2);
+            canvas.drawCircle(this.xs[i2], this.ys[i2], this.pointR, this.p);
+            this.txt.setColor(-1);
+            canvas.drawText(Math.round(hourly.temp) + "°", this.xs[i2], this.ys[i2] - dp(8.0f), this.txt);
+            IconPainter.draw(canvas, WCode.type(hourly.code), isHourDay(hourly.time), this.xs[i2], this.iconY, this.iconSize, 0.0f);
+            if (hourly.precipProb >= 20) {
+                this.txt.setTextSize(dp(10.0f));
+                this.txt.setColor(C_PRECIP);
+                canvas.drawText(hourly.precipProb + "%", this.xs[i2], this.precipY, this.txt);
+                this.txt.setTextSize(dp(12.0f));
             }
         }
+    }
+
+    /* 坐标、折线、填充面只在数据变化后重算一次 */
+    private void ensureGeometry() {
+        if (this.geoReady && this.xs != null && this.xs.length == this.cnt) {
+            return;
+        }
+        double dMax = -1.7976931348623157E308d;
+        double dMin = Double.MAX_VALUE;
+        for (int i = 0; i < this.cnt; i++) {
+            double temp = this.hours.get(i).temp;
+            dMin = Math.min(dMin, temp);
+            dMax = Math.max(dMax, temp);
+        }
+        double d2 = dMax - dMin < 1.0d ? dMin + 1.0d : dMax;
+        if (this.xs == null || this.xs.length != this.cnt) {
+            this.xs = new float[this.cnt];
+            this.ys = new float[this.cnt];
+        }
+        for (int i2 = 0; i2 < this.cnt; i2++) {
+            this.xs[i2] = this.padH + (i2 * this.itemW) + (this.itemW / 2.0f);
+            this.ys[i2] = ((1.0f - ((float) ((this.hours.get(i2).temp - dMin) / (d2 - dMin)))) * this.lineHeight) + this.lineTop;
+        }
+        this.linePath.reset();
+        this.linePath.moveTo(this.xs[0], this.ys[0]);
+        for (int i3 = 0; i3 < this.cnt - 1; i3++) {
+            float f = (this.xs[i3] + this.xs[i3 + 1]) / 2.0f;
+            float f2 = (this.ys[i3] + this.ys[i3 + 1]) / 2.0f;
+            this.linePath.quadTo(this.xs[i3], this.ys[i3], f, f2);
+        }
+        this.linePath.lineTo(this.xs[this.cnt - 1], this.ys[this.cnt - 1]);
+        this.fillPath.set(this.linePath);
+        this.fillPath.lineTo(this.xs[this.cnt - 1], this.fillBottom);
+        this.fillPath.lineTo(this.xs[0], this.fillBottom);
+        this.fillPath.close();
+        this.geoReady = true;
     }
 
     private boolean isHourDay(String str) {

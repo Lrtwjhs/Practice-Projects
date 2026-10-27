@@ -15,6 +15,25 @@ import com.lumina.weather.util.WCode;
 /* JADX INFO: loaded from: C:\Users\Admin\AppData\Local\Temp\yunjia_apk\classes.dex */
 public class IconPainter {
     private static final Paint P = new Paint(1);
+    /* 绘制期复用的临时对象，避免每个图标都新建 Path / RectF */
+    private static final Path PATH = new Path();
+    private static final RectF RECT_BOUND = new RectF();
+    private static final RectF RECT_LAYER = new RectF();
+
+    /* 颜色改为常量：原先每次绘制都要 Color.parseColor 解析字符串，24 小时卡片每帧解析近百次 */
+    private static final int C_SUN_RAY = 0xFFFFCA28;
+    private static final int C_SUN_IN = 0xFFFFE082;
+    private static final int C_SUN_OUT = 0xFFFF9F1C;
+    private static final int C_MOON = 0xFFFFE9A8;
+    private static final int C_CLOUD_DAY_IN = 0xFFFFFFFF;
+    private static final int C_CLOUD_DAY_OUT = 0xFFDCEAFF;
+    private static final int C_CLOUD_NIGHT_IN = 0xFFC9D6E4;
+    private static final int C_CLOUD_NIGHT_OUT = 0xFF7E93AB;
+    private static final int C_RAIN = 0xFF64C7F6;
+    private static final int C_BOLT_IN = 0xFFFFE082;
+    private static final int C_BOLT_OUT = 0xFFFFB300;
+    private static final int C_MASK = 0xFF000000;
+    private static final PorterDuffXfermode XFER_DST_OUT = new PorterDuffXfermode(PorterDuff.Mode.DST_OUT);
 
     public static void draw(Canvas canvas, int i, boolean z, float f, float f2, float f3, float f4) {
         switch (i) {
@@ -66,7 +85,7 @@ public class IconPainter {
     private static void drawSun(Canvas canvas, float f, float f2, float f3, float f4, boolean z) {
         float f5 = f3 * 0.3f;
         if (z) {
-            P.setColor(Color.parseColor("#FFCA28"));
+            P.setColor(C_SUN_RAY);
             P.setStrokeWidth(0.055f * f3);
             P.setStrokeCap(Paint.Cap.ROUND);
             float f6 = f4 * 6.2832f;
@@ -83,18 +102,19 @@ public class IconPainter {
                 i = i2 + 1;
             }
         }
-        P.setShader(new RadialGradient(f - (0.3f * f5), f2 - (0.3f * f5), 1.7f * f5, Color.parseColor("#FFE082"), Color.parseColor("#FF9F1C"), Shader.TileMode.CLAMP));
+        P.setShader(new RadialGradient(f - (0.3f * f5), f2 - (0.3f * f5), 1.7f * f5, C_SUN_IN, C_SUN_OUT, Shader.TileMode.CLAMP));
         canvas.drawCircle(f, f2, f5, P);
         P.setShader(null);
     }
 
     private static void drawMoon(Canvas canvas, float f, float f2, float f3) {
         float f4 = 0.32f * f3;
-        int iSaveLayer = canvas.saveLayer(new RectF(f - (f4 * 1.6f), f2 - (f4 * 1.6f), (f4 * 1.6f) + f, (1.6f * f4) + f2), null);
-        P.setColor(Color.parseColor("#FFE9A8"));
+        RECT_LAYER.set(f - (f4 * 1.6f), f2 - (f4 * 1.6f), (f4 * 1.6f) + f, (1.6f * f4) + f2);
+        int iSaveLayer = canvas.saveLayer(RECT_LAYER, null);
+        P.setColor(C_MOON);
         canvas.drawCircle(f, f2, f4, P);
-        P.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
-        P.setColor(-16777216);
+        P.setXfermode(XFER_DST_OUT);
+        P.setColor(C_MASK);
         canvas.drawCircle((0.55f * f4) + f, f2 - (0.35f * f4), f4 * 0.82f, P);
         P.setXfermode(null);
         canvas.restoreToCount(iSaveLayer);
@@ -102,19 +122,20 @@ public class IconPainter {
 
     private static void drawCloud(Canvas canvas, float f, float f2, float f3, boolean z) {
         float f4 = f3 * 0.62f;
-        Path path = new Path();
+        PATH.reset();
         float f5 = f2 + (f4 * 0.3f);
-        path.addRoundRect(new RectF(f - (f3 * 0.42f), f5 - (0.22f * f4), (0.42f * f3) + f, (0.18f * f4) + f5), f4 * 0.2f, f4 * 0.2f, Path.Direction.CW);
-        path.addCircle(f - (0.16f * f3), f2 - (f4 * 0.02f), f4 * 0.3f, Path.Direction.CW);
-        path.addCircle((0.1f * f3) + f, f2 - (0.14f * f4), 0.38f * f4, Path.Direction.CW);
-        path.addCircle((f3 * 0.3f) + f, (f4 * 0.02f) + f2, 0.26f * f4, Path.Direction.CW);
-        P.setShader(new LinearGradient(f, f2 - (0.5f * f4), f, f5 + (f4 * 0.2f), z ? Color.parseColor("#FFFFFF") : Color.parseColor("#C9D6E4"), z ? Color.parseColor("#DCEAFF") : Color.parseColor("#7E93AB"), Shader.TileMode.CLAMP));
-        canvas.drawPath(path, P);
+        RECT_BOUND.set(f - (f3 * 0.42f), f5 - (0.22f * f4), (0.42f * f3) + f, (0.18f * f4) + f5);
+        PATH.addRoundRect(RECT_BOUND, f4 * 0.2f, f4 * 0.2f, Path.Direction.CW);
+        PATH.addCircle(f - (0.16f * f3), f2 - (f4 * 0.02f), f4 * 0.3f, Path.Direction.CW);
+        PATH.addCircle((0.1f * f3) + f, f2 - (0.14f * f4), 0.38f * f4, Path.Direction.CW);
+        PATH.addCircle((f3 * 0.3f) + f, (f4 * 0.02f) + f2, 0.26f * f4, Path.Direction.CW);
+        P.setShader(new LinearGradient(f, f2 - (0.5f * f4), f, f5 + (f4 * 0.2f), z ? C_CLOUD_DAY_IN : C_CLOUD_NIGHT_IN, z ? C_CLOUD_DAY_OUT : C_CLOUD_NIGHT_OUT, Shader.TileMode.CLAMP));
+        canvas.drawPath(PATH, P);
         P.setShader(null);
     }
 
     private static void drawDrops(Canvas canvas, float f, float f2, float f3, int i, float f4) {
-        P.setColor(Color.parseColor("#64C7F6"));
+        P.setColor(C_RAIN);
         P.setStrokeWidth(0.05f * f3);
         P.setStrokeCap(Paint.Cap.ROUND);
         float f5 = f3 * 0.2f;
@@ -152,16 +173,16 @@ public class IconPainter {
     }
 
     private static void drawBolt(Canvas canvas, float f, float f2, float f3) {
-        Path path = new Path();
-        path.moveTo((f3 * 0.06f) + f, f2 - (f3 * 0.2f));
-        path.lineTo(f - (0.14f * f3), (f3 * 0.06f) + f2);
-        path.lineTo(f - (0.01f * f3), (f3 * 0.06f) + f2);
-        path.lineTo(f - (0.08f * f3), (f3 * 0.26f) + f2);
-        path.lineTo((0.16f * f3) + f, f2 - (f3 * 0.02f));
-        path.lineTo((0.03f * f3) + f, f2 - (f3 * 0.02f));
-        path.close();
-        P.setShader(new LinearGradient(f, f2 - (f3 * 0.2f), f, f2 + (f3 * 0.26f), Color.parseColor("#FFE082"), Color.parseColor("#FFB300"), Shader.TileMode.CLAMP));
-        canvas.drawPath(path, P);
+        PATH.reset();
+        PATH.moveTo((f3 * 0.06f) + f, f2 - (f3 * 0.2f));
+        PATH.lineTo(f - (0.14f * f3), (f3 * 0.06f) + f2);
+        PATH.lineTo(f - (0.01f * f3), (f3 * 0.06f) + f2);
+        PATH.lineTo(f - (0.08f * f3), (f3 * 0.26f) + f2);
+        PATH.lineTo((0.16f * f3) + f, f2 - (f3 * 0.02f));
+        PATH.lineTo((0.03f * f3) + f, f2 - (f3 * 0.02f));
+        PATH.close();
+        P.setShader(new LinearGradient(f, f2 - (f3 * 0.2f), f, f2 + (f3 * 0.26f), C_BOLT_IN, C_BOLT_OUT, Shader.TileMode.CLAMP));
+        canvas.drawPath(PATH, P);
         P.setShader(null);
     }
 

@@ -37,6 +37,19 @@ public class SkyView extends View {
     private long t0;
     private int topColor;
     private int type;
+    /* 渐变对象只在尺寸/颜色变化时重建：原先每帧要新建 8 个 Shader */
+    private LinearGradient skyShader;
+    private LinearGradient vignetteShader;
+    private RadialGradient[] cloudShaders;
+    private RadialGradient celestialShader;
+    private int shW;
+    private int shH;
+    private int shTop;
+    private int shBot;
+    private boolean cloudShaderDay;
+    private int celW;
+    private int celH;
+    private boolean celDay;
 
     public SkyView(Context context) {
         super(context);
@@ -98,6 +111,7 @@ public class SkyView extends View {
 
     private void seed(int i, int i2) {
         Random random = new Random(42L);
+        this.cloudShaders = null;
         this.starX = new float[90];
         this.starY = new float[90];
         this.starPh = new float[90];
@@ -155,7 +169,15 @@ public class SkyView extends View {
         int height = getHeight();
         if (width != 0 && height != 0) {
             float fCurrentTimeMillis = System.currentTimeMillis() - this.t0;
-            this.p.setShader(new LinearGradient(0.0f, 0.0f, 0.0f, height, this.topColor, this.botColor, Shader.TileMode.CLAMP));
+            if (this.skyShader == null || this.shW != width || this.shH != height || this.shTop != this.topColor || this.shBot != this.botColor) {
+                this.skyShader = new LinearGradient(0.0f, 0.0f, 0.0f, height, this.topColor, this.botColor, Shader.TileMode.CLAMP);
+                this.vignetteShader = new LinearGradient(0.0f, 0.0f, 0.0f, height, Color.argb(40, 0, 0, 0), 0, Shader.TileMode.CLAMP);
+                this.shW = width;
+                this.shH = height;
+                this.shTop = this.topColor;
+                this.shBot = this.botColor;
+            }
+            this.p.setShader(this.skyShader);
             canvas.drawRect(0.0f, 0.0f, width, height, this.p);
             this.p.setShader(null);
             if (this.type == 0 || this.type == 1) {
@@ -176,7 +198,7 @@ public class SkyView extends View {
             if (this.type == 7) {
                 drawFlash(canvas, width, height, fCurrentTimeMillis);
             }
-            this.p.setShader(new LinearGradient(0.0f, 0.0f, 0.0f, height, Color.argb(40, 0, 0, 0), 0, Shader.TileMode.CLAMP));
+            this.p.setShader(this.vignetteShader);
             canvas.drawRect(0.0f, 0.0f, width, height, this.p);
             this.p.setShader(null);
         }
@@ -186,9 +208,18 @@ public class SkyView extends View {
         float f = 0.8f * i;
         float f2 = 0.14f * i2;
         float f3 = 0.24f * i2;
-        this.p.setShader(new RadialGradient(f, f2, f3, this.day ? Color.argb(200, 255, 224, 140) : Color.argb(160, 245, 243, 206), 0, Shader.TileMode.CLAMP));
-        canvas.drawCircle(f, f2, f3, this.p);
+        if (this.celestialShader == null || this.celW != i || this.celH != i2 || this.celDay != this.day) {
+            this.celestialShader = new RadialGradient(0.0f, 0.0f, f3, this.day ? Color.argb(200, 255, 224, 140) : Color.argb(160, 245, 243, 206), 0, Shader.TileMode.CLAMP);
+            this.celW = i;
+            this.celH = i2;
+            this.celDay = this.day;
+        }
+        int iSave = canvas.save();
+        canvas.translate(f, f2);
+        this.p.setShader(this.celestialShader);
+        canvas.drawCircle(0.0f, 0.0f, f3, this.p);
         this.p.setShader(null);
+        canvas.restoreToCount(iSave);
         this.p.setColor(this.day ? Color.argb(235, 255, 214, 110) : Color.argb(235, 250, 247, 220));
         canvas.drawCircle(f, f2, i2 * 0.055f, this.p);
         if (!this.day) {
@@ -207,13 +238,23 @@ public class SkyView extends View {
 
     private void drawClouds(Canvas canvas, int i, int i2, float f) {
         int i3 = this.day ? 70 : 40;
-        for (int i4 = 0; i4 < this.clX.length; i4++) {
-            float f2 = ((this.clX[i4] + (this.clSp[i4] * f)) % (i + (this.clR[i4] * 4.0f))) - (this.clR[i4] * 2.0f);
-            float f3 = this.clY[i4];
-            float f4 = this.clR[i4];
-            this.p.setShader(new RadialGradient(f2, f3, f4, Color.argb(i3, 255, 255, 255), 0, Shader.TileMode.CLAMP));
-            canvas.drawCircle(f2, f3, f4, this.p);
+        if (this.cloudShaders == null || this.cloudShaderDay != this.day) {
+            this.cloudShaders = new RadialGradient[this.clR.length];
+            for (int i4 = 0; i4 < this.clR.length; i4++) {
+                this.cloudShaders[i4] = new RadialGradient(0.0f, 0.0f, this.clR[i4], Color.argb(i3, 255, 255, 255), 0, Shader.TileMode.CLAMP);
+            }
+            this.cloudShaderDay = this.day;
+        }
+        for (int i5 = 0; i5 < this.clX.length; i5++) {
+            float f2 = ((this.clX[i5] + (this.clSp[i5] * f)) % (i + (this.clR[i5] * 4.0f))) - (this.clR[i5] * 2.0f);
+            float f3 = this.clY[i5];
+            float f4 = this.clR[i5];
+            int iSave = canvas.save();
+            canvas.translate(f2, f3);
+            this.p.setShader(this.cloudShaders[i5]);
+            canvas.drawCircle(0.0f, 0.0f, f4, this.p);
             this.p.setShader(null);
+            canvas.restoreToCount(iSave);
         }
     }
 

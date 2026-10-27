@@ -13,12 +13,21 @@ import android.view.View;
 
 /* JADX INFO: loaded from: C:\Users\Admin\AppData\Local\Temp\yunjia_apk\classes.dex */
 public class TempBarView extends View {
+    private static final int C_COLD = 0xFF64B5F6;
+    private static final int C_HOT = 0xFFFF9F1C;
     private double gMax;
     private double gMin;
     private double max;
     private double min;
     private final Paint p;
     private final RectF rect;
+    /* 渐变随宽度与温度区间变化，只在两者都变了才重建 */
+    private LinearGradient barShader;
+    private float shWidth = -1.0f;
+    private double shMin;
+    private double shMax;
+    private double shGMin;
+    private double shGMax;
 
     public TempBarView(Context context) {
         super(context);
@@ -70,7 +79,15 @@ public class TempBarView extends View {
             float f3 = (float) ((((double) width) * (this.min - this.gMin)) / (this.gMax - this.gMin));
             float f4 = (float) ((((double) width) * (this.max - this.gMin)) / (this.gMax - this.gMin));
             this.rect.set(f3, f - (fDp / 2.0f), Math.max(f4, f3 + fDp), f + (fDp / 2.0f));
-            this.p.setShader(new LinearGradient(f3, 0.0f, Math.max(f4, fDp + f3), 0.0f, Color.parseColor("#64B5F6"), Color.parseColor("#FF9F1C"), Shader.TileMode.CLAMP));
+            if (this.barShader == null || this.shWidth != width || this.shMin != this.min || this.shMax != this.max || this.shGMin != this.gMin || this.shGMax != this.gMax) {
+                this.barShader = new LinearGradient(f3, 0.0f, Math.max(f4, fDp + f3), 0.0f, C_COLD, C_HOT, Shader.TileMode.CLAMP);
+                this.shWidth = width;
+                this.shMin = this.min;
+                this.shMax = this.max;
+                this.shGMin = this.gMin;
+                this.shGMax = this.gMax;
+            }
+            this.p.setShader(this.barShader);
             canvas.drawRoundRect(this.rect, f2, f2, this.p);
             this.p.setShader(null);
         }

@@ -1,4 +1,4 @@
-# 云霁天气逻辑测试一键执行
+﻿# 云霁天气逻辑测试一键执行
 # 用法：在 PowerShell 里 .\tests\run-tests.ps1
 # 说明：这些测试不依赖 Android 运行时，把纯逻辑（指数、城市规则、交互流程）
 #       编译成 JVM 程序直接跑；UnitsTest/IndexShiftTest 需要 android.jar 参与编译。
@@ -39,6 +39,39 @@ foreach ($t in @("CityFlowTest","CityRuleTest","DragShiftTest","IndexShiftTest",
         $failed++
     }
 }
+
+# 布局-代码交叉校验：这类错误编译期查不出，只在真机运行时崩
+# （曾经出过 LinearLayout 被强转成 ScrollView，进城市页必崩）
+# Windows 的 python 可能是 WindowsApps 空壳（执行返回 9009），要逐个试到真能跑的那个
+Write-Host ("  {0,-16} " -f "LayoutCastCheck") -NoNewline
+$pyExe = $null
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+foreach ($cand in @("python", "python3", "py",
+                    "$env:USERPROFILE\.workbuddy\binaries\python\versions\3.13.12\python.exe")) {
+    $known = (Get-Command $cand -ErrorAction SilentlyContinue) -ne $null
+    if (-not $known -and -not (Test-Path $cand)) { continue }
+    try {
+        $probe = & $cand --version 2>&1
+        if ($LASTEXITCODE -eq 0 -and $probe) { $pyExe = $cand; break }
+    } catch {
+        # 空壳或不可执行，继续试下一个
+    }
+}
+$ErrorActionPreference = $prevEap
+if (-not $pyExe) {
+    Write-Host "SKIP（本机无可用 python）" -ForegroundColor Yellow
+} else {
+    $layoutCheck = & $pyExe (Join-Path $root "tests\LayoutCastCheck.py") 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "ALL PASS（强转类型与布局控件类型一致）" -ForegroundColor Green
+    } else {
+        Write-Host "FAIL" -ForegroundColor Red
+        $layoutCheck | ForEach-Object { Write-Host "      $_" }
+        $failed++
+    }
+}
+
 if ($failed -eq 0) { Write-Host "全部通过" -ForegroundColor Green; exit 0 }
 Write-Host "$failed 个测试组失败" -ForegroundColor Red
 exit 1

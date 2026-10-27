@@ -31,6 +31,9 @@ import java.util.Iterator;
 public class CityActivity extends Activity {
     private ArrayList<Models.City> cities;
     private LinearLayout cityList;
+    /* 城市列表所在的外层滚动容器。布局里 ScrollView > LinearLayout > cityList，
+       cityList 的直接父容器是 LinearLayout 而非 ScrollView，不能用 getParent() 取 */
+    private ScrollView cityScroll;
     private EditText etSearch;
     private Runnable pendingSearch;
     private LinearLayout searchList;
@@ -81,6 +84,7 @@ public class CityActivity extends Activity {
         this.etSearch = (EditText) findViewById(R.id.etSearch);
         this.searchList = (LinearLayout) findViewById(R.id.searchList);
         this.cityList = (LinearLayout) findViewById(R.id.cityList);
+        this.cityScroll = (ScrollView) findViewById(R.id.cityScroll);
         this.tvSearchHeader = (TextView) findViewById(R.id.tvSearchHeader);
         this.tvMyHeader = (TextView) findViewById(R.id.tvMyHeader);
         this.tvLocate = (TextView) findViewById(R.id.tvLocate);
@@ -130,15 +134,17 @@ public class CityActivity extends Activity {
                 CityActivity.this.debounce.postDelayed(CityActivity.this.pendingSearch, 400L);
             }
         });
-        ((ScrollView) this.cityList.getParent()).setOnScrollChangeListener(new View.OnScrollChangeListener() { // from class: com.lumina.weather.CityActivity.8
-            @Override // android.view.View.OnScrollChangeListener
-            public void onScrollChange(View view, int i, int i2, int i3, int i4) {
-                // 拖动中内容滚了多少，跟手基准就补回多少，行保持在手指下方
-                if (CityActivity.this.dragging) {
-                    CityActivity.this.dragStartY -= i4;
+        if (this.cityScroll != null) {
+            this.cityScroll.setOnScrollChangeListener(new View.OnScrollChangeListener() { // from class: com.lumina.weather.CityActivity.8
+                @Override // android.view.View.OnScrollChangeListener
+                public void onScrollChange(View view, int i, int i2, int i3, int i4) {
+                    // 拖动中内容滚了多少，跟手基准就补回多少，行保持在手指下方
+                    if (CityActivity.this.dragging) {
+                        CityActivity.this.dragStartY -= i4;
+                    }
                 }
-            }
-        });
+            });
+        }
         renderCities();
     }
 
@@ -226,13 +232,15 @@ public class CityActivity extends Activity {
             }
         }
         // 手指贴近上下边缘时列表自动滚动；滚动量由监听器补回基准，行保持贴手
-        ScrollView scrollView = (ScrollView) this.cityList.getParent();
-        int[] iArr = new int[2];
-        scrollView.getLocationOnScreen(iArr);
-        if (rawY < iArr[1] + 140) {
-            scrollView.smoothScrollBy(0, -16);
-        } else if (rawY > iArr[1] + scrollView.getHeight() - 140) {
-            scrollView.smoothScrollBy(0, 16);
+        ScrollView scrollView = this.cityScroll;
+        if (scrollView != null) {
+            int[] iArr = new int[2];
+            scrollView.getLocationOnScreen(iArr);
+            if (rawY < iArr[1] + 140) {
+                scrollView.smoothScrollBy(0, -16);
+            } else if (rawY > iArr[1] + scrollView.getHeight() - 140) {
+                scrollView.smoothScrollBy(0, 16);
+            }
         }
         if (i != this.dragIndex) {
             swapRows(this.dragIndex, i);

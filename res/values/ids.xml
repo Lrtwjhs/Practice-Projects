@@ -8,6 +8,7 @@
     <item type="id" name="searchList" />
     <item type="id" name="tvMyHeader" />
     <item type="id" name="cityList" />
+    <item type="id" name="cityScroll" />
     <item type="id" name="root" />
     <item type="id" name="sky" />
     <item type="id" name="scroller" />

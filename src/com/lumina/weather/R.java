@@ -34,6 +34,7 @@ public final class R {
         public static final int btnDelete = 0x7f08001f;
         public static final int btnRefresh = 0x7f08000f;
         public static final int cityList = 0x7f080007;
+        public static final int cityScroll = 0x7f080025;
         public static final int content = 0x7f08000b;
         public static final int dailyList = 0x7f080017;
         public static final int detailGrid = 0x7f080018;

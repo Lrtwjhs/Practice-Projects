@@ -1,5 +1,8 @@
 package com.lumina.weather;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.os.Bundle;
 import android.os.Handler;
@@ -9,6 +12,7 @@ import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -34,6 +38,8 @@ public class CityActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Handler debounce = new Handler(Looper.getMainLooper());
     private Locator locator;
+    /* 收起动画的 180ms 里数据已变、界面未变，期间不再接受删除，避免按旧索引误删 */
+    private boolean removing = false;
 
     @Override // android.app.Activity
     protected void onCreate(Bundle bundle) {
@@ -141,30 +147,72 @@ public class CityActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void removeCity(int i) {
+        if (this.removing) {
+            return;
+        }
         Models.City cityTarget = this.cities.get(i);
         if (Prefs.isDefaultCity(cityTarget)) {
             toast("北京为常驻城市，不可删除");
             return;
         }
-        if (this.cities.size() > 1) {
-            Prefs prefs = Prefs.get(this);
-            Models.City cityRemove = this.cities.remove(i);
-            int currentIndex = prefs.getCurrentIndex();
-            if (currentIndex >= this.cities.size()) {
-                currentIndex = 0;
-            }
-            if (i < currentIndex) {
-                currentIndex--;
-            }
-            prefs.setCurrentIndex(currentIndex);
-            if (prefs.getCurrentKey().equals(cityRemove.key())) {
-                prefs.setCurrentKey(this.cities.get(currentIndex).key());
-            }
-            prefs.saveCities(this.cities);
-            renderCities();
+        if (this.cities.size() <= 1) {
+            toast("至少保留一个城市");
             return;
         }
-        toast("至少保留一个城市");
+        this.removing = true;
+        Prefs prefs = Prefs.get(this);
+        Models.City cityRemove = this.cities.remove(i);
+        int currentIndex = prefs.getCurrentIndex();
+        if (currentIndex >= this.cities.size()) {
+            currentIndex = 0;
+        }
+        if (i < currentIndex) {
+            currentIndex--;
+        }
+        prefs.setCurrentIndex(currentIndex);
+        if (prefs.getCurrentKey().equals(cityRemove.key())) {
+            prefs.setCurrentKey(this.cities.get(currentIndex).key());
+        }
+        prefs.saveCities(this.cities);
+        // 先让这一行收起来，其余行顺势上移，动画结束后再重建（那时已无可见差异）
+        collapseRow(this.cityList.getChildAt(i), new Runnable() { // from class: com.lumina.weather.CityActivity.10
+            @Override // java.lang.Runnable
+            public void run() {
+                CityActivity.this.removing = false;
+                if (CityActivity.this.isFinishing() || CityActivity.this.isDestroyed()) {
+                    return;
+                }
+                CityActivity.this.renderCities();
+            }
+        });
+    }
+
+    private void collapseRow(final View view, final Runnable runnable) {
+        if (view == null || view.getHeight() <= 0) {
+            runnable.run();
+            return;
+        }
+        final int height = view.getHeight();
+        ValueAnimator valueAnimator = ValueAnimator.ofInt(height, 0);
+        valueAnimator.setDuration(180L);
+        valueAnimator.setInterpolator(new DecelerateInterpolator());
+        valueAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.lumina.weather.CityActivity.11
+            @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+            public void onAnimationUpdate(ValueAnimator valueAnimator2) {
+                int iIntValue = ((Integer) valueAnimator2.getAnimatedValue()).intValue();
+                ViewGroup.LayoutParams layoutParams = view.getLayoutParams();
+                layoutParams.height = iIntValue;
+                view.setLayoutParams(layoutParams);
+                view.setAlpha(height == 0 ? 0.0f : ((float) iIntValue) / height);
+            }
+        });
+        valueAnimator.addListener(new AnimatorListenerAdapter() { // from class: com.lumina.weather.CityActivity.12
+            @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
+            public void onAnimationEnd(Animator animator) {
+                runnable.run();
+            }
+        });
+        valueAnimator.start();
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -199,7 +247,13 @@ public class CityActivity extends Activity {
             this.tvSearchHeader.setVisibility(8);
             return;
         }
+        boolean z = this.tvSearchHeader.getVisibility() != 0;
         this.tvSearchHeader.setVisibility(0);
+        if (z) {
+            // 标题只在从无到有时淡入，连续搜索不重播
+            this.tvSearchHeader.setAlpha(0.0f);
+            this.tvSearchHeader.animate().alpha(1.0f).setDuration(160L).start();
+        }
         if (arrayList.isEmpty()) {
             this.tvSearchHeader.setText("未找到结果，换个名称试试");
             return;
@@ -231,6 +285,13 @@ public class CityActivity extends Activity {
                 }
             });
             this.searchList.addView(viewInflate);
+        }
+        // 前 8 条依次淡入，长列表也不至于拖沓
+        int childCount = this.searchList.getChildCount();
+        for (int i = 0; i < childCount && i < 8; i++) {
+            View childAt = this.searchList.getChildAt(i);
+            childAt.setAlpha(0.0f);
+            childAt.animate().alpha(1.0f).setStartDelay(i * 24L).setDuration(180L).start();
         }
     }
 

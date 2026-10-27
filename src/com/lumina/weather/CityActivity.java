@@ -43,6 +43,8 @@ public class CityActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Handler debounce = new Handler(Looper.getMainLooper());
     private Locator locator;
+    /* 定位流程进行中（含权限弹窗挂着）：重复触发直接忽略，与主页定位同一套守卫 */
+    private boolean locateBusy = false;
     /* 收起动画的 180ms 里数据已变、界面未变，期间不再接受删除，避免按旧索引误删 */
     private boolean removing = false;
     /* 长按拖动排序：定位城固定在首位，其余行可拖动，松手保存 */
@@ -222,6 +224,12 @@ public class CityActivity extends Activity {
         this.dragTarget = indexOfChild;
         this.dragStartY = this.rowDownY;
         this.lastEdgeScrollMs = 0L;
+        // 抬高 Z 轴：LinearLayout 里后添加的兄弟会盖住先添加的，往下拖时行会被下方行压在
+        // 底下。抬 Z 后它由 ViewGroup 排到最上层绘制，拖动中是唯一浮起的元素（排他性）。
+        // 不用 bringToFront——那会打乱子视图顺序，而子视图顺序必须与 cities 一一对应
+        view.setTranslationZ(16.0f);
+        // 关掉裁剪链：被拖行浮到搜索框/定位行/标题之上，不被容器边界切掉（排他性）
+        this.setDragClip(false);
         // 行步距 = 列表标准格距（前两行顶部差，含外边距）。让位时所有行按同一个格距挪，
         // 各行高度一致才不会错位；原先按"被拖行与相邻行"的差取值，末行会退化成行高、少掉间距
         if (this.cityList.getChildCount() >= 2) {
@@ -326,6 +334,22 @@ public class CityActivity extends Activity {
     }
 
     /** 拖动中被外部重建列表（定位回调等）时静默收手，避免继续操作已失效的行 */
+    /** 拖动时关掉裁剪链，被拖行才能浮到搜索框/定位行/标题之上（排他性）；收手即恢复 */
+    private void setDragClip(boolean z) {
+        if (this.cityScroll != null) {
+            this.cityScroll.setClipChildren(z);
+        }
+        if (this.cityScroll != null && this.cityScroll.getChildCount() > 0) {
+            View inner = this.cityScroll.getChildAt(0);
+            if (inner instanceof ViewGroup) {
+                ((ViewGroup) inner).setClipChildren(z);
+            }
+        }
+        if (this.cityList != null) {
+            this.cityList.setClipChildren(z);
+        }
+    }
+
     private void cancelDragQuiet() {
         if (this.dragView != null) {
             if (this.dragView.getParent() != null) {
@@ -340,6 +364,8 @@ public class CityActivity extends Activity {
         this.dragView = null;
         this.dragIndex = -1;
         this.dragTarget = -1;
+        // 收手恢复裁剪，被拖行回到列表内正常显示
+        this.setDragClip(true);
     }
 
     private void endDrag() {
@@ -360,14 +386,19 @@ public class CityActivity extends Activity {
         boolean moved = this.dragTarget >= 0 && this.dragIndex >= 0
                 && this.dragTarget != this.dragIndex
                 && this.dragIndex < this.cities.size();
+        // 先把索引存进局部变量再清状态：此前直接在清完状态后用 this.dragTarget（已是 -1）
+        // 去 cities.add(-1)，每次真正换位必崩 IndexOutOfBoundsException
+        int from = this.dragIndex;
+        int to = this.dragTarget;
         // 先清状态再重绘，防止 renderCities 里的收手逻辑再次进入 endDrag
         this.dragging = false;
         this.dragView = null;
         this.dragIndex = -1;
         this.dragTarget = -1;
         if (moved) {
-            Models.City cityRemove = this.cities.remove(this.dragTarget == -1 ? 0 : this.dragIndex);
-            this.cities.add(Math.min(this.dragTarget, this.cities.size()), cityRemove);
+            int size = this.cities.size();
+            Models.City cityRemove = this.cities.remove(Math.max(0, Math.min(from, size - 1)));
+            this.cities.add(Math.max(0, Math.min(to, this.cities.size())), cityRemove);
             renderCities();
         } else if (viewOld != null) {
             // 原地松手：还原拖动的缩放/透明度
@@ -376,6 +407,8 @@ public class CityActivity extends Activity {
         if (this.cities != null) {
             Prefs.get(this).saveCities(this.cities);
         }
+        // 收手恢复裁剪链，被拖行回到列表内正常显示
+        this.setDragClip(true);
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -575,10 +608,16 @@ public class CityActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void locate() {
+        // 与主页定位同一套：流程进行中（含权限弹窗挂着）重复触发直接忽略，
+        // 否则进度计数配对不上，定位行会卡在「定位中…」收不了尾
+        if (this.locateBusy) {
+            return;
+        }
         if (this.locator == null) {
             this.locator = new Locator(this, new Locator.Callback() { // from class: com.lumina.weather.CityActivity.9
                 @Override // com.lumina.weather.util.Locator.Callback
                 public void onProgress(String str) {
+                    // 进度常驻显示在定位行，与主页顶部「定位中…」一致，不闪退
                     CityActivity.this.tvLocate.setText(str);
                 }
 
@@ -587,17 +626,25 @@ public class CityActivity extends Activity {
                     if (CityActivity.this.isFinishing() || CityActivity.this.isDestroyed()) {
                         return;
                     }
+                    CityActivity.this.locateBusy = false;
                     CityActivity.this.tvLocate.setText("定位到我的位置");
                     CityActivity.this.saveLocated(city);
                 }
 
                 @Override // com.lumina.weather.util.Locator.Callback
                 public void onError(String str) {
+                    CityActivity.this.locateBusy = false;
+                    // 定位失败把行内文案还原回原样，否则定位行一直挂着「定位中…」
                     CityActivity.this.tvLocate.setText("定位到我的位置");
                     CityActivity.this.toast(str);
                 }
             });
         }
+        // 点下定位先给反馈：定位行直接写「定位中…」（页面内常驻，与主页一致），
+        // 再补一句 toast。反查地名在网络不顺时要等几秒，只有静默太隐蔽
+        this.locateBusy = true;
+        this.tvLocate.setText("定位中…");
+        this.toast("正在定位…");
         this.locator.start();
     }
 
@@ -612,8 +659,14 @@ public class CityActivity extends Activity {
         }
         if (i >= 0) {
             // 已有定位城市：替换并挪回首 位，定位城市固定第一、不参与拖动
+            Models.City cityOld = this.cities.get(i);
             this.cities.remove(i);
             this.cities.add(0, city);
+            // 与主页一致：定位城坐标微调会让 key 变化，旧缓存已失效要清掉，
+            // 否则回到主页仍显示上一处定位的天气
+            if (!cityOld.key().equals(city.key())) {
+                Prefs.get(this).clearWeatherCache(cityOld.key());
+            }
         } else {
             // 定位城独占槽位不占手动名额。老版本数据可能已有 10 个手动城（当时上限按总数算），
             // 定位城必须先挤掉一个再进，否则总数 11 会在下次读取时被截断，静默丢掉末尾城市

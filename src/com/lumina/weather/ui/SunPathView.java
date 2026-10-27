@@ -46,7 +46,7 @@ public class SunPathView extends View {
     }
 
     public SunPathView(Context context, AttributeSet attributeSet) {
-        super(context);
+        super(context, attributeSet);
         this.p = new Paint(1);
         this.txt = new Paint(1);
         this.sunrise = "--:--";

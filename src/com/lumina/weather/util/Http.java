@@ -15,23 +15,31 @@ public class Http {
         httpURLConnection.setReadTimeout(15000);
         httpURLConnection.setRequestProperty("User-Agent", "LuminaWeather/1.0");
         httpURLConnection.setRequestProperty("Accept-Encoding", "gzip");
-        int responseCode = httpURLConnection.getResponseCode();
-        InputStream inputStream = responseCode == 200 ? httpURLConnection.getInputStream() : null;
-        if (inputStream == null) {
-            httpURLConnection.disconnect();
-            throw new IOException("HTTP " + responseCode);
-        }
-        InputStream gZIPInputStream = "gzip".equalsIgnoreCase(httpURLConnection.getContentEncoding()) ? new GZIPInputStream(inputStream) : inputStream;
-        ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
-        byte[] bArr = new byte[8192];
-        while (true) {
-            int i = gZIPInputStream.read(bArr);
-            if (i == -1) {
-                gZIPInputStream.close();
-                httpURLConnection.disconnect();
-                return new String(byteArrayOutputStream.toByteArray(), "UTF-8");
+        // 天气数据要实时，不吃任何响应缓存
+        httpURLConnection.setUseCaches(false);
+        try {
+            int responseCode = httpURLConnection.getResponseCode();
+            if (responseCode != 200) {
+                throw new IOException("HTTP " + responseCode);
             }
-            byteArrayOutputStream.write(bArr, 0, i);
+            InputStream inputStream = httpURLConnection.getInputStream();
+            InputStream gZIPInputStream = "gzip".equalsIgnoreCase(httpURLConnection.getContentEncoding()) ? new GZIPInputStream(inputStream) : inputStream;
+            try {
+                ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
+                byte[] bArr = new byte[8192];
+                while (true) {
+                    int i = gZIPInputStream.read(bArr);
+                    if (i == -1) {
+                        return new String(byteArrayOutputStream.toByteArray(), "UTF-8");
+                    }
+                    byteArrayOutputStream.write(bArr, 0, i);
+                }
+            } finally {
+                gZIPInputStream.close();
+            }
+        } finally {
+            // 超时或非 200 时也要断开，原来这两条路径会把连接留着
+            httpURLConnection.disconnect();
         }
     }
 }

@@ -28,7 +28,7 @@ public class SwipeFrameLayout extends FrameLayout {
     }
 
     public SwipeFrameLayout(Context context, AttributeSet attributeSet) {
-        super(context);
+        super(context, attributeSet);
         this.ignoreGesture = false;
         this.detector = makeDetector(context);
     }

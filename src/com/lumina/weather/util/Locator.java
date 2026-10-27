@@ -139,6 +139,10 @@ public class Locator {
                     Locator.this.ui.post(new Runnable() { // from class: com.lumina.weather.util.Locator.2.1
                         @Override // java.lang.Runnable
                         public void run() {
+                            // stop() 之后不再回调，避免操作已销毁的 Activity
+                            if (!Locator.this.running) {
+                                return;
+                            }
                             Locator.this.running = false;
                             Locator.this.callback.onLocated(cityReverseGeocode);
                         }
@@ -147,6 +151,9 @@ public class Locator {
                     Locator.this.ui.post(new Runnable() { // from class: com.lumina.weather.util.Locator.2.2
                         @Override // java.lang.Runnable
                         public void run() {
+                            if (!Locator.this.running) {
+                                return;
+                            }
                             Locator.this.running = false;
                             Locator.this.callback.onError("定位解析失败，请重试");
                         }

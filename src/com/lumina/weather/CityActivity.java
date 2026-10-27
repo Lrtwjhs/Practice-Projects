@@ -271,6 +271,9 @@ public class CityActivity extends Activity {
 
                 @Override // com.lumina.weather.util.Locator.Callback
                 public void onLocated(Models.City city) {
+                    if (CityActivity.this.isFinishing() || CityActivity.this.isDestroyed()) {
+                        return;
+                    }
                     CityActivity.this.tvLocate.setText("定位到我的位置");
                     CityActivity.this.saveLocated(city);
                 }

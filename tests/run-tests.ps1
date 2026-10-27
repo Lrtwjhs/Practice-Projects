@@ -1,0 +1,44 @@
+# 云霁天气逻辑测试一键执行
+# 用法：在 PowerShell 里 .\tests\run-tests.ps1
+# 说明：这些测试不依赖 Android 运行时，把纯逻辑（指数、城市规则、交互流程）
+#       编译成 JVM 程序直接跑；UnitsTest/IndexShiftTest 需要 android.jar 参与编译。
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSCommandPath | Split-Path -Parent
+$jdk  = if ($env:JAVA_HOME) { $env:JAVA_HOME } else { "D:\jdk17" }
+$sdk  = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { "D:\android-sdk" }
+$jar  = Join-Path $sdk "platforms\android-34\android.jar"
+
+$javac = Join-Path $jdk "bin\javac.exe"
+$java  = Join-Path $jdk "bin\java.exe"
+$out   = Join-Path $root "build\test-classes"
+$src   = Join-Path $root "build\classes_test"
+
+Write-Host "== 编译产品源码 ==" -ForegroundColor Cyan
+Remove-Item -Recurse -Force $src, $out -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $src, $out | Out-Null
+$srcFiles = Get-ChildItem -Path (Join-Path $root "src") -Recurse -Filter *.java | ForEach-Object { $_.FullName }
+& $javac -nowarn -source 8 -target 8 -encoding UTF-8 -classpath $jar -d $src $srcFiles
+if ($LASTEXITCODE -ne 0) { Write-Host "产品源码编译失败" -ForegroundColor Red; exit 1 }
+
+Write-Host "== 编译测试 ==" -ForegroundColor Cyan
+$testFiles = Get-ChildItem -Path (Join-Path $root "tests") -Filter *.java | ForEach-Object { $_.FullName }
+& $javac -encoding UTF-8 -nowarn -classpath "$src;$jar" -d $out $testFiles
+if ($LASTEXITCODE -ne 0) { Write-Host "测试编译失败" -ForegroundColor Red; exit 1 }
+
+Write-Host "== 执行 ==" -ForegroundColor Cyan
+$failed = 0
+foreach ($t in @("CityFlowTest","CityRuleTest","DragShiftTest","IndexShiftTest","StressTest","UnitsTest","WindDirTest")) {
+    $result = & $java -classpath "$out;$src;$jar" $t 2>&1
+    $line = ($result | Select-Object -Last 1)
+    if ($line -match "PASS") {
+        Write-Host ("  {0,-16} {1}" -f $t, $line) -ForegroundColor Green
+    } else {
+        Write-Host ("  {0,-16} {1}" -f $t, $line) -ForegroundColor Red
+        $result | Select-Object -First 6 | ForEach-Object { Write-Host "      $_" }
+        $failed++
+    }
+}
+if ($failed -eq 0) { Write-Host "全部通过" -ForegroundColor Green; exit 0 }
+Write-Host "$failed 个测试组失败" -ForegroundColor Red
+exit 1

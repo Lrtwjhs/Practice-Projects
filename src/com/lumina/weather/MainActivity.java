@@ -86,6 +86,8 @@ public class MainActivity extends Activity {
     private boolean emptyMode = false;
     /* 定位流程进行中（含权限弹窗挂着）：重复触发直接忽略，保证转圈计数配对 */
     private boolean locateBusy = false;
+    /* 用户在本会话内手动切过/选过/添加过城市：定位结果不再抢走当前页 */
+    private boolean userNavigated = false;
     /* 定位成功自带一次闪动，这一次不再叠加淡入 */
     private boolean suppressFadeIn = false;
     private ObjectAnimator spinAnim;
@@ -232,6 +234,7 @@ public class MainActivity extends Activity {
             return;
         }
         this.index = iResolveIndex;
+        this.userNavigated = true;
         showCity();
     }
 
@@ -330,6 +333,8 @@ public class MainActivity extends Activity {
     }
 
     private void applyIndex(int i) {
+        // 用户主动切过城市：此后定位结果不再抢走当前页，只置顶静默更新
+        this.userNavigated = true;
         this.index = i;
         Prefs prefs = Prefs.get(this);
         prefs.setCurrentIndex(i);
@@ -586,14 +591,14 @@ public class MainActivity extends Activity {
         if (cityOld != null && !cityOld.key().equals(city.key())) {
             prefs.clearWeatherCache(cityOld.key());
         }
-        // 静默保位（启动时的例行刷新且定位城已在）：只原位更新数据，不切页不打扰。
-        // 强切只能发生在手动定位或定位城首次建立——否则用户刚切到的新城会被拽回去
-        if (!manual && zExisted) {
+        // 静默保位：用户主动切过城市后，定位结果只在列表里置顶，不抢走当前页。
+        // 强切只发生在手动定位，或用户还没动过（首装/删光后进来就该看定位城）
+        if (!manual && (zExisted || this.userNavigated)) {
             // 定位城坐标微调会让 key 变化：currentKey 若还指着旧定位城要跟上，否则悬空
             if (cityOld != null && !cityOld.key().equals(city.key()) && prefs.getCurrentKey().equals(cityOld.key())) {
                 prefs.setCurrentKey(city.key());
             }
-            if (this.index == 0 && this.lastBundle != null && this.lastBundle.city != null && this.lastBundle.city.key().equals(cityOld.key())) {
+            if (this.index == 0 && cityOld != null && this.lastBundle != null && this.lastBundle.city != null && this.lastBundle.city.key().equals(cityOld.key())) {
                 showCity();
             }
             return;

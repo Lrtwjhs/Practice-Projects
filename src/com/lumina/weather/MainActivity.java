@@ -86,6 +86,22 @@ public class MainActivity extends Activity {
     private long lastFull = 0;
     private long tickPauseUntil = 0;
     private String lastDateLine = "";
+    /* 详情、生活指数两排格子复用同一批视图，之后只更新数值 */
+    private final ArrayList<LinearLayout> detailCells = new ArrayList<>();
+    private final ArrayList<LinearLayout> lifeCells = new ArrayList<>();
+    /* 15 天预报的行复用，行数固定，建满一次后不再 inflate */
+    private final ArrayList<DailyRow> dailyRows = new ArrayList<>();
+
+    /** 一行 15 天预报的子视图引用，避免复用后每次 findViewById 走一遍树 */
+    private static final class DailyRow {
+        View root;
+        TextView date;
+        TextView cond;
+        TextView tMin;
+        TextView tMax;
+        WeatherIconView icon;
+        TempBarView bar;
+    }
     private final Runnable ticker = new Runnable() { // from class: com.lumina.weather.MainActivity.1
         @Override // java.lang.Runnable
         public void run() {
@@ -301,9 +317,16 @@ public class MainActivity extends Activity {
             this.tvCond.setText("正在获取天气…");
             this.tvFeels.setText("");
             this.tvAqi.setVisibility(8);
-            this.dailyList.removeAllViews();
-            this.detailGrid.removeAllViews();
-            this.lifeGrid.removeAllViews();
+            // 视图改成隐藏而非销毁，复用池得以保留；视觉上与清空一致
+            for (DailyRow dailyRow : this.dailyRows) {
+                dailyRow.root.setVisibility(View.GONE);
+            }
+            for (LinearLayout linearLayout : this.detailCells) {
+                linearLayout.setVisibility(View.GONE);
+            }
+            for (LinearLayout linearLayout2 : this.lifeCells) {
+                linearLayout2.setVisibility(View.GONE);
+            }
             if (this.hourlyChart != null) {
                 this.hourlyChart.setHours(null, true);
             }
@@ -434,19 +457,35 @@ public class MainActivity extends Activity {
         this.lastBundle = null;
         this.lastFull = 0L;
         this.tickPauseUntil = 0L;
-        // 先落数据、再闪一次：保证"闪"与"已定位"同时发生
+        // 先落数据、再点一下：保证反馈与"已定位"同时发生
         stopSpin();
-        // 定位成功自带闪动，这一轮的首屏淡入让位；同步渲染过后立刻复位，避免抑制到下一次
+        // 定位换城时城市名自带一次轻点，这一轮的首屏淡入让位；同步渲染过后立刻复位，避免抑制到下一次
         this.suppressFadeIn = true;
         showCity();
         this.suppressFadeIn = false;
-        this.content.animate().alpha(0.35f).setDuration(90L).withEndAction(new Runnable() { // from class: com.lumina.weather.MainActivity.10
+        if (cityOld == null || !cityOld.key().equals(city.key())) {
+            pulseCityName();
+        }
+        toast("已定位到 " + displayName(city));
+    }
+
+    /**
+     * 定位换城时城市名轻点一下（1 → 1.06 → 1）。
+     * 原先靠整页压暗到 35% 再亮起来做反馈，全屏无指向，深色底上像屏幕闪了一下；
+     * 收到城市名上之后指向明确，也和 AQI 胶囊那套缩放是同一套语言。
+     */
+    private void pulseCityName() {
+        this.tvCity.animate().cancel();
+        this.tvCity.setPivotX(this.tvCity.getWidth() / 2.0f);
+        this.tvCity.setPivotY(this.tvCity.getHeight() / 2.0f);
+        this.tvCity.setScaleX(1.0f);
+        this.tvCity.setScaleY(1.0f);
+        this.tvCity.animate().scaleX(1.06f).scaleY(1.06f).setDuration(120L).setInterpolator(new DecelerateInterpolator()).withEndAction(new Runnable() { // from class: com.lumina.weather.MainActivity.10
             @Override // java.lang.Runnable
             public void run() {
-                MainActivity.this.content.animate().alpha(1.0f).setDuration(180L).start();
+                MainActivity.this.tvCity.animate().scaleX(1.0f).scaleY(1.0f).setDuration(180L).setInterpolator(new DecelerateInterpolator()).start();
             }
         }).start();
-        toast("已定位到 " + displayName(city));
     }
 
     @Override // android.app.Activity
@@ -593,14 +632,16 @@ public class MainActivity extends Activity {
     public void render(Models.Bundle bundle) {
         boolean z = this.placeholder;
         this.placeholder = false;
+        // 同城刷新才让图表从旧值过渡；换城时视图是复用的，从上一城的值渐变过来会错
+        boolean zSameCity = this.lastBundle != null && this.lastBundle.city != null && bundle.city != null && this.lastBundle.city.key().equals(bundle.city.key());
         this.lastBundle = bundle;
         renderHeader(bundle);
         if (this.hourlyChart != null) {
-            this.hourlyChart.setHours(bundle.hours, bundle.current.isDay);
+            this.hourlyChart.setHours(bundle.hours, bundle.current.isDay, zSameCity);
         }
-        renderDaily(bundle);
+        renderDaily(bundle, zSameCity);
         renderDetails(bundle);
-        renderSun(bundle);
+        renderSun(bundle, zSameCity);
         renderLife(bundle);
         if (z) {
             fadeContentIn(0.55f);
@@ -686,41 +727,45 @@ public class MainActivity extends Activity {
         updateFooter(bundle.fetchTime);
     }
 
-    private void renderDaily(Models.Bundle bundle) {
-        this.dailyList.removeAllViews();
-        if (!bundle.days.isEmpty()) {
-            double dMin = Double.MAX_VALUE;
-            double dMax = -1.7976931348623157E308d;
-            for (Models.Daily daily : bundle.days) {
-                dMin = Math.min(dMin, daily.tMin);
-                dMax = Math.max(dMax, daily.tMax);
-            }
-            String str = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
+    private void renderDaily(Models.Bundle bundle, boolean animate) {
+        int iNeed = bundle.days.size();
+        double dMin = Double.MAX_VALUE;
+        double dMax = -1.7976931348623157E308d;
+        for (Models.Daily daily : bundle.days) {
+            dMin = Math.min(dMin, daily.tMin);
+            dMax = Math.max(dMax, daily.tMax);
+        }
+        if (this.dailyRows.size() < iNeed) {
             LayoutInflater layoutInflaterFrom = LayoutInflater.from(this);
-            int i = 0;
-            while (true) {
-                int i2 = i;
-                if (i2 < bundle.days.size()) {
-                    Models.Daily daily2 = bundle.days.get(i2);
-                    View viewInflate = layoutInflaterFrom.inflate(R.layout.item_daily, (ViewGroup) this.dailyList, false);
-                    TextView textView = (TextView) viewInflate.findViewById(R.id.tvDate);
-                    TextView textView2 = (TextView) viewInflate.findViewById(R.id.tvCond);
-                    TextView textView3 = (TextView) viewInflate.findViewById(R.id.tvMin);
-                    TextView textView4 = (TextView) viewInflate.findViewById(R.id.tvMax);
-                    WeatherIconView weatherIconView = (WeatherIconView) viewInflate.findViewById(R.id.ivIcon);
-                    TempBarView tempBarView = (TempBarView) viewInflate.findViewById(R.id.tempBar);
-                    textView.setText(dayLabel(daily2.date, str, i2));
-                    textView2.setText(WCode.text(daily2.code));
-                    textView3.setText(Math.round(daily2.tMin) + "°");
-                    textView4.setText(Math.round(daily2.tMax) + "°");
-                    weatherIconView.setIcon(WCode.type(daily2.code), true, false);
-                    tempBarView.setData(daily2.tMin, daily2.tMax, dMin, dMax);
-                    this.dailyList.addView(viewInflate);
-                    i = i2 + 1;
-                } else {
-                    return;
-                }
+            while (this.dailyRows.size() < iNeed) {
+                View viewInflate = layoutInflaterFrom.inflate(R.layout.item_daily, (ViewGroup) this.dailyList, false);
+                DailyRow dailyRow = new DailyRow();
+                dailyRow.root = viewInflate;
+                dailyRow.date = (TextView) viewInflate.findViewById(R.id.tvDate);
+                dailyRow.cond = (TextView) viewInflate.findViewById(R.id.tvCond);
+                dailyRow.tMin = (TextView) viewInflate.findViewById(R.id.tvMin);
+                dailyRow.tMax = (TextView) viewInflate.findViewById(R.id.tvMax);
+                dailyRow.icon = (WeatherIconView) viewInflate.findViewById(R.id.ivIcon);
+                dailyRow.bar = (TempBarView) viewInflate.findViewById(R.id.tempBar);
+                this.dailyList.addView(viewInflate);
+                this.dailyRows.add(dailyRow);
             }
+        }
+        String str = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
+        for (int i = 0; i < this.dailyRows.size(); i++) {
+            DailyRow dailyRow2 = this.dailyRows.get(i);
+            if (i >= iNeed) {
+                dailyRow2.root.setVisibility(View.GONE);
+                continue;
+            }
+            Models.Daily daily2 = bundle.days.get(i);
+            dailyRow2.root.setVisibility(View.VISIBLE);
+            dailyRow2.date.setText(dayLabel(daily2.date, str, i));
+            dailyRow2.cond.setText(WCode.text(daily2.code));
+            dailyRow2.tMin.setText(Math.round(daily2.tMin) + "°");
+            dailyRow2.tMax.setText(Math.round(daily2.tMax) + "°");
+            dailyRow2.icon.setIcon(WCode.type(daily2.code), true, false);
+            dailyRow2.bar.setData(daily2.tMin, daily2.tMax, dMin, dMax, animate);
         }
     }
 
@@ -743,7 +788,6 @@ public class MainActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void renderDetails(Models.Bundle bundle) {
-        this.detailGrid.removeAllViews();
         String[][] strArr = new String[6][];
         strArr[0] = new String[]{"湿度", bundle.current.humidity + "%"};
         strArr[1] = new String[]{"体感温度", Math.round(bundle.current.feelsLike) + "°"};
@@ -754,28 +798,45 @@ public class MainActivity extends Activity {
         strArr[3] = strArr2;
         strArr[4] = new String[]{"云量", Math.round(bundle.current.cloudCover) + "%"};
         strArr[5] = new String[]{"风", Units.windDir(bundle.current.windDir) + " " + Units.windLevel(bundle.current.windSpeed)};
-        for (String[] strArr3 : strArr) {
-            this.detailGrid.addView(makeGridItem(strArr3[0], strArr3[1]));
-        }
+        fillGrid(this.detailGrid, this.detailCells, strArr);
     }
 
-    private void renderSun(Models.Bundle bundle) {
+    private void renderSun(Models.Bundle bundle, boolean animate) {
         if (this.sunPath != null && !bundle.days.isEmpty()) {
             Models.Daily daily = bundle.days.get(0);
-            this.sunPath.setData(daily.sunrise, daily.sunset, bundle.current.time);
+            this.sunPath.setData(daily.sunrise, daily.sunset, bundle.current.time, animate);
         }
     }
 
     private void renderLife(Models.Bundle bundle) {
-        this.lifeGrid.removeAllViews();
         Models.Daily daily = bundle.days.isEmpty() ? new Models.Daily() : bundle.days.get(0);
         String[][] strArr = {new String[]{"穿衣", Units.dressIndex(bundle.current.temp)}, new String[]{"紫外线", Units.uvIndex(daily.uvMax)}, new String[]{"洗车", Units.carWashIndex(daily.precipProbMax, daily.code)}, new String[]{"运动", Units.sportIndex(bundle.current.weatherCode, bundle.aqi.usAqi, bundle.current.temp)}, new String[]{"感冒", Units.coldIndex(daily.tMax, daily.tMin)}, new String[]{"舒适度", Units.comfortIndex(bundle.current.temp, bundle.current.humidity)}};
-        for (String[] strArr2 : strArr) {
-            this.lifeGrid.addView(makeGridItem(strArr2[0], strArr2[1]));
+        fillGrid(this.lifeGrid, this.lifeCells, strArr);
+    }
+
+    /**
+     * 两排格子复用同一批视图：格子数固定，首次建好后只更新数值。
+     * 标题与结构不再变动，样式仍由 makeGridCell 决定，和原先逐个新建等价。
+     */
+    private void fillGrid(GridLayout gridLayout, ArrayList<LinearLayout> arrayList, String[][] strArr) {
+        if (arrayList.size() != strArr.length) {
+            gridLayout.removeAllViews();
+            arrayList.clear();
+            for (String[] strArr2 : strArr) {
+                LinearLayout linearLayoutMakeGridCell = makeGridCell(strArr2[0]);
+                gridLayout.addView(linearLayoutMakeGridCell);
+                arrayList.add(linearLayoutMakeGridCell);
+            }
+        }
+        for (int i = 0; i < strArr.length; i++) {
+            LinearLayout linearLayout = arrayList.get(i);
+            linearLayout.setVisibility(View.VISIBLE);
+            ((TextView) linearLayout.getChildAt(0)).setText(strArr[i][0]);
+            ((TextView) linearLayout.getChildAt(1)).setText(strArr[i][1]);
         }
     }
 
-    private View makeGridItem(String str, String str2) {
+    private LinearLayout makeGridCell(String str) {
         LinearLayout linearLayout = new LinearLayout(this);
         linearLayout.setOrientation(1);
         int iDp = (int) dp(8.0f);
@@ -786,7 +847,6 @@ public class MainActivity extends Activity {
         textView.setTextColor(Color.argb(150, 255, 255, 255));
         linearLayout.addView(textView);
         TextView textView2 = new TextView(this);
-        textView2.setText(str2);
         textView2.setTextSize(2, 16.0f);
         textView2.setTextColor(-1);
         LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-2, -2);

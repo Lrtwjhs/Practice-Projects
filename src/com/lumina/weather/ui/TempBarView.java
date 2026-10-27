@@ -1,5 +1,6 @@
 package com.lumina.weather.ui;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -10,15 +11,28 @@ import android.graphics.Shader;
 import android.util.AttributeSet;
 import android.util.TypedValue;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 
 /* JADX INFO: loaded from: C:\Users\Admin\AppData\Local\Temp\yunjia_apk\classes.dex */
 public class TempBarView extends View {
     private static final int C_COLD = 0xFF64B5F6;
     private static final int C_HOT = 0xFFFF9F1C;
+    private static final long ANIM_MS = 260L;
+    /* 待显示的目标值；cur* 是当前实际绘制的值，动画期间在两者之间插值 */
     private double gMax;
     private double gMin;
     private double max;
     private double min;
+    private double curMin;
+    private double curMax;
+    private double curGMin;
+    private double curGMax;
+    private double fromMin;
+    private double fromMax;
+    private double fromGMin;
+    private double fromGMax;
+    private boolean hasData;
+    private ValueAnimator anim;
     private final Paint p;
     private final RectF rect;
     /* 渐变随宽度与温度区间变化，只在两者都变了才重建 */
@@ -50,14 +64,76 @@ public class TempBarView extends View {
     }
 
     public void setData(double d, double d2, double d3, double d4) {
-        this.min = d;
-        this.max = d2;
-        this.gMin = d3;
-        this.gMax = d4;
-        if (this.gMax - this.gMin < 1.0d) {
-            this.gMax = this.gMin + 1.0d;
+        setData(d, d2, d3, d4, false);
+    }
+
+    /**
+     * 新的温度区间按 260ms 缓出过渡，柱子长度与配色一起生长。
+     * 同城刷新才传 animate，换城时直接落到终值。
+     */
+    public void setData(double d, double d2, double d3, double d4, boolean z) {
+        double d5 = d4;
+        if (d5 - d3 < 1.0d) {
+            d5 = d3 + 1.0d;
         }
-        invalidate();
+        if (this.hasData && this.curMin == d && this.curMax == d2 && this.curGMin == d3 && this.curGMax == d5) {
+            return;
+        }
+        if (z && this.hasData) {
+            this.fromMin = this.curMin;
+            this.fromMax = this.curMax;
+            this.fromGMin = this.curGMin;
+            this.fromGMax = this.curGMax;
+            this.min = d;
+            this.max = d2;
+            this.gMin = d3;
+            this.gMax = d5;
+            startAnim();
+        } else {
+            stopAnim();
+            this.curMin = d;
+            this.curMax = d2;
+            this.curGMin = d3;
+            this.curGMax = d5;
+            this.min = d;
+            this.max = d2;
+            this.gMin = d3;
+            this.gMax = d5;
+            invalidate();
+        }
+        this.hasData = true;
+    }
+
+    private void startAnim() {
+        stopAnim();
+        this.anim = ValueAnimator.ofFloat(0.0f, 1.0f);
+        this.anim.setDuration(ANIM_MS);
+        this.anim.setInterpolator(new DecelerateInterpolator());
+        this.anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.lumina.weather.ui.TempBarView.1
+            @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+            public void onAnimationUpdate(ValueAnimator valueAnimator) {
+                float fFloatValue = ((Float) valueAnimator.getAnimatedValue()).floatValue();
+                TempBarView.this.curMin = TempBarView.this.fromMin + ((TempBarView.this.min - TempBarView.this.fromMin) * fFloatValue);
+                TempBarView.this.curMax = TempBarView.this.fromMax + ((TempBarView.this.max - TempBarView.this.fromMax) * fFloatValue);
+                TempBarView.this.curGMin = TempBarView.this.fromGMin + ((TempBarView.this.gMin - TempBarView.this.fromGMin) * fFloatValue);
+                TempBarView.this.curGMax = TempBarView.this.fromGMax + ((TempBarView.this.gMax - TempBarView.this.fromGMax) * fFloatValue);
+                TempBarView.this.invalidate();
+            }
+        });
+        this.anim.start();
+    }
+
+    private void stopAnim() {
+        if (this.anim != null) {
+            this.anim.cancel();
+            this.anim = null;
+        }
+    }
+
+    @Override // android.view.View
+    protected void onDetachedFromWindow() {
+        stopAnim();
+        super.onDetachedFromWindow();
     }
 
     private float dp(float f) {
@@ -76,16 +152,16 @@ public class TempBarView extends View {
             this.p.setShader(null);
             this.p.setColor(Color.argb(50, 255, 255, 255));
             canvas.drawRoundRect(this.rect, f2, f2, this.p);
-            float f3 = (float) ((((double) width) * (this.min - this.gMin)) / (this.gMax - this.gMin));
-            float f4 = (float) ((((double) width) * (this.max - this.gMin)) / (this.gMax - this.gMin));
+            float f3 = (float) ((((double) width) * (this.curMin - this.curGMin)) / (this.curGMax - this.curGMin));
+            float f4 = (float) ((((double) width) * (this.curMax - this.curGMin)) / (this.curGMax - this.curGMin));
             this.rect.set(f3, f - (fDp / 2.0f), Math.max(f4, f3 + fDp), f + (fDp / 2.0f));
-            if (this.barShader == null || this.shWidth != width || this.shMin != this.min || this.shMax != this.max || this.shGMin != this.gMin || this.shGMax != this.gMax) {
+            if (this.barShader == null || this.shWidth != width || this.shMin != this.curMin || this.shMax != this.curMax || this.shGMin != this.curGMin || this.shGMax != this.curGMax) {
                 this.barShader = new LinearGradient(f3, 0.0f, Math.max(f4, fDp + f3), 0.0f, C_COLD, C_HOT, Shader.TileMode.CLAMP);
                 this.shWidth = width;
-                this.shMin = this.min;
-                this.shMax = this.max;
-                this.shGMin = this.gMin;
-                this.shGMax = this.gMax;
+                this.shMin = this.curMin;
+                this.shMax = this.curMax;
+                this.shGMin = this.curGMin;
+                this.shGMax = this.curGMax;
             }
             this.p.setShader(this.barShader);
             canvas.drawRoundRect(this.rect, f2, f2, this.p);

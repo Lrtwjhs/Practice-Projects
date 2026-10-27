@@ -1,5 +1,6 @@
 package com.lumina.weather.ui;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -10,6 +11,7 @@ import android.graphics.Shader;
 import android.util.AttributeSet;
 import android.util.TypedValue;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 import com.lumina.weather.model.Models;
 import com.lumina.weather.util.WCode;
 import java.util.ArrayList;
@@ -18,6 +20,7 @@ import java.util.List;
 /* JADX INFO: loaded from: C:\Users\Admin\AppData\Local\Temp\yunjia_apk\classes.dex */
 public class HourlyChartView extends View {
     private static final int C_PRECIP = 0xFFB3E5FC;
+    private static final long ANIM_MS = 300L;
     private int cnt;
     private boolean dayNow;
     private List<Models.Hourly> hours;
@@ -28,6 +31,10 @@ public class HourlyChartView extends View {
     /* 几何与 Path 只在数据变化时重算：原先每帧都要算坐标、新建 Path 与渐变 */
     private float[] xs;
     private float[] ys;
+    private float[] targetYs;
+    private float[] fromYs;
+    private ValueAnimator anim;
+    private boolean animating;
     private final Path linePath = new Path();
     private final Path fillPath = new Path();
     private LinearGradient fillShader;
@@ -85,15 +92,84 @@ public class HourlyChartView extends View {
     }
 
     public void setHours(List<Models.Hourly> list, boolean z) {
+        setHours(list, z, false);
+    }
+
+    /**
+     * 同城刷新时折线从一个形状长到另一个形状；换城直接落位。
+     * 点数发生变化无法逐点对应，也直接落位。
+     */
+    public void setHours(List<Models.Hourly> list, boolean z, boolean z2) {
         if (list == null) {
             list = new ArrayList<>();
+        }
+        boolean zCan = z2 && this.geoReady && this.ys != null && this.cnt == list.size() && this.cnt > 0 && this.ys.length == this.cnt;
+        if (zCan) {
+            if (this.fromYs == null || this.fromYs.length != this.cnt) {
+                this.fromYs = new float[this.cnt];
+            }
+            System.arraycopy(this.ys, 0, this.fromYs, 0, this.cnt);
+        } else {
+            stopAnim();
+            this.ys = null;
         }
         this.hours = list;
         this.dayNow = z;
         this.cnt = this.hours.size();
         this.geoReady = false;
         requestLayout();
-        invalidate();
+        if (zCan) {
+            startAnim();
+        } else {
+            invalidate();
+        }
+    }
+
+    private void startAnim() {
+        stopAnim();
+        this.animating = true;
+        ValueAnimator valueAnimatorOfFloat = ValueAnimator.ofFloat(0.0f, 1.0f);
+        valueAnimatorOfFloat.setDuration(ANIM_MS);
+        valueAnimatorOfFloat.setInterpolator(new DecelerateInterpolator());
+        valueAnimatorOfFloat.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.lumina.weather.ui.HourlyChartView.1
+            @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+            public void onAnimationUpdate(ValueAnimator valueAnimator) {
+                if (HourlyChartView.this.xs == null || HourlyChartView.this.xs.length != HourlyChartView.this.cnt || HourlyChartView.this.targetYs == null || HourlyChartView.this.targetYs.length != HourlyChartView.this.cnt) {
+                    return;
+                }
+                float fFloatValue = ((Float) valueAnimator.getAnimatedValue()).floatValue();
+                if (HourlyChartView.this.ys == null || HourlyChartView.this.ys.length != HourlyChartView.this.cnt) {
+                    HourlyChartView.this.ys = new float[HourlyChartView.this.cnt];
+                }
+                for (int i = 0; i < HourlyChartView.this.cnt; i++) {
+                    HourlyChartView.this.ys[i] = HourlyChartView.this.fromYs[i] + ((HourlyChartView.this.targetYs[i] - HourlyChartView.this.fromYs[i]) * fFloatValue);
+                }
+                if (fFloatValue >= 1.0f) {
+                    HourlyChartView.this.animating = false;
+                    System.arraycopy(HourlyChartView.this.targetYs, 0, HourlyChartView.this.ys, 0, HourlyChartView.this.cnt);
+                }
+                if (HourlyChartView.this.geoReady) {
+                    HourlyChartView.this.buildPaths();
+                }
+                HourlyChartView.this.invalidate();
+            }
+        });
+        this.anim = valueAnimatorOfFloat;
+        valueAnimatorOfFloat.start();
+    }
+
+    private void stopAnim() {
+        if (this.anim != null) {
+            this.anim.cancel();
+            this.anim = null;
+        }
+        this.animating = false;
+    }
+
+    @Override // android.view.View
+    protected void onDetachedFromWindow() {
+        stopAnim();
+        super.onDetachedFromWindow();
     }
 
     @Override // android.view.View
@@ -158,12 +234,27 @@ public class HourlyChartView extends View {
         double d2 = dMax - dMin < 1.0d ? dMin + 1.0d : dMax;
         if (this.xs == null || this.xs.length != this.cnt) {
             this.xs = new float[this.cnt];
-            this.ys = new float[this.cnt];
+            this.targetYs = new float[this.cnt];
         }
         for (int i2 = 0; i2 < this.cnt; i2++) {
             this.xs[i2] = this.padH + (i2 * this.itemW) + (this.itemW / 2.0f);
-            this.ys[i2] = ((1.0f - ((float) ((this.hours.get(i2).temp - dMin) / (d2 - dMin)))) * this.lineHeight) + this.lineTop;
+            this.targetYs[i2] = ((1.0f - ((float) ((this.hours.get(i2).temp - dMin) / (d2 - dMin)))) * this.lineHeight) + this.lineTop;
         }
+        if (this.animating) {
+            // 过渡中由动画逐帧插值并重建，这里不覆盖
+            this.geoReady = true;
+            return;
+        }
+        if (this.ys == null || this.ys.length != this.cnt) {
+            this.ys = new float[this.cnt];
+        }
+        System.arraycopy(this.targetYs, 0, this.ys, 0, this.cnt);
+        buildPaths();
+        this.geoReady = true;
+    }
+
+    /** 按当前的 ys 重建折线与填充面；静止时只调一次，过渡中逐帧调用 */
+    private void buildPaths() {
         this.linePath.reset();
         this.linePath.moveTo(this.xs[0], this.ys[0]);
         for (int i3 = 0; i3 < this.cnt - 1; i3++) {
@@ -176,7 +267,6 @@ public class HourlyChartView extends View {
         this.fillPath.lineTo(this.xs[this.cnt - 1], this.fillBottom);
         this.fillPath.lineTo(this.xs[0], this.fillBottom);
         this.fillPath.close();
-        this.geoReady = true;
     }
 
     private boolean isHourDay(String str) {

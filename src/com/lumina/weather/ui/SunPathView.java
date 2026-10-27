@@ -1,5 +1,6 @@
 package com.lumina.weather.ui;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -12,10 +13,12 @@ import android.graphics.Shader;
 import android.util.AttributeSet;
 import android.util.TypedValue;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 
 /* JADX INFO: loaded from: C:\Users\Admin\AppData\Local\Temp\yunjia_apk\classes.dex */
 public class SunPathView extends View {
     private static final int C_SUN = 0xFFFFD66E;
+    private static final long ANIM_MS = 420L;
     private float frac;
     private final Paint p;
     private String sunrise;
@@ -31,9 +34,7 @@ public class SunPathView extends View {
     private float arcLen;
     private int geoW;
     private int geoH;
-    private float glowFrac = -1.0f;
-    private int glowGeoW;
-    private int glowGeoH;
+    private ValueAnimator fracAnim;
 
     public SunPathView(Context context) {
         super(context);
@@ -65,19 +66,51 @@ public class SunPathView extends View {
     }
 
     public void setData(String str, String str2, String str3) {
+        setData(str, str2, str3, false);
+    }
+
+    /**
+     * 太阳沿弧线滑到新的时刻位置，同城刷新才过渡；换城直接落到终值。
+     * 原先 (min3 - min) / (min2 - min) 是整数除法，比例恒被截断为 0，
+     * 太阳一直画在弧线起点；改为浮点除法后才真正落在当前时刻。
+     */
+    public void setData(String str, String str2, String str3, boolean z) {
         this.sunrise = hhmm(str);
         this.sunset = hhmm(str2);
-        this.frac = -1.0f;
+        float frac = -1.0f;
         try {
             int min = toMin(str);
             int min2 = toMin(str2);
             int min3 = toMin(str3);
             if (min2 > min) {
-                this.frac = Math.max(0.0f, Math.min(1.0f, (min3 - min) / (min2 - min)));
+                frac = Math.max(0.0f, Math.min(1.0f, ((float) (min3 - min)) / ((float) (min2 - min))));
             }
         } catch (Exception e) {
         }
+        stopFracAnim();
+        if (z && this.frac >= 0.0f && frac >= 0.0f && Math.abs(frac - this.frac) > 0.002f) {
+            this.fracAnim = ValueAnimator.ofFloat(this.frac, frac);
+            this.fracAnim.setDuration(ANIM_MS);
+            this.fracAnim.setInterpolator(new DecelerateInterpolator());
+            this.fracAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.lumina.weather.ui.SunPathView.1
+                @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+                public void onAnimationUpdate(ValueAnimator valueAnimator) {
+                    SunPathView.this.frac = ((Float) valueAnimator.getAnimatedValue()).floatValue();
+                    SunPathView.this.invalidate();
+                }
+            });
+            this.fracAnim.start();
+            return;
+        }
+        this.frac = frac;
         invalidate();
+    }
+
+    private void stopFracAnim() {
+        if (this.fracAnim != null) {
+            this.fracAnim.cancel();
+            this.fracAnim = null;
+        }
     }
 
     private static String hhmm(String str) {
@@ -115,15 +148,16 @@ public class SunPathView extends View {
             canvas.drawPath(this.progPath, this.p);
             this.p.setStyle(Paint.Style.FILL);
             this.arcMeasure.getPosTan(this.arcLen * this.frac, this.pos, null);
-            if (this.glow == null || this.glowFrac != this.frac || this.glowGeoW != this.geoW || this.glowGeoH != this.geoH) {
-                this.glow = new RadialGradient(this.pos[0], this.pos[1], dp(16.0f), Color.argb(140, 255, 214, 110), 0, Shader.TileMode.CLAMP);
-                this.glowFrac = this.frac;
-                this.glowGeoW = this.geoW;
-                this.glowGeoH = this.geoH;
+            // 光晕固定建在原点，画的时候平移到太阳位置，动画期间不必每帧重建渐变
+            if (this.glow == null) {
+                this.glow = new RadialGradient(0.0f, 0.0f, dp(16.0f), Color.argb(140, 255, 214, 110), 0, Shader.TileMode.CLAMP);
             }
+            int iSave = canvas.save();
+            canvas.translate(this.pos[0], this.pos[1]);
             this.p.setShader(this.glow);
-            canvas.drawCircle(this.pos[0], this.pos[1], dp(16.0f), this.p);
+            canvas.drawCircle(0.0f, 0.0f, dp(16.0f), this.p);
             this.p.setShader(null);
+            canvas.restoreToCount(iSave);
             this.p.setColor(C_SUN);
             canvas.drawCircle(this.pos[0], this.pos[1], dp(6.0f), this.p);
             this.p.setColor(-1);
@@ -162,7 +196,12 @@ public class SunPathView extends View {
         this.dash = new DashPathEffect(new float[]{dp(5.0f), dp(6.0f)}, 0.0f);
         this.geoW = i;
         this.geoH = i2;
-        this.glow = null;
+    }
+
+    @Override // android.view.View
+    protected void onDetachedFromWindow() {
+        stopFracAnim();
+        super.onDetachedFromWindow();
     }
 
     private String dayLenText() {

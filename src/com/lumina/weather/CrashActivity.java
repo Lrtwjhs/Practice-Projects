@@ -11,6 +11,10 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+
 /* JADX INFO: loaded from: C:\Users\Admin\AppData\Local\Temp\yunjia_apk\classes.dex */
 public class CrashActivity extends Activity {
     @Override // android.app.Activity
@@ -37,7 +41,11 @@ public class CrashActivity extends Activity {
         linearLayout.addView(textView2);
         ScrollView scrollView = new ScrollView(this);
         TextView textView3 = new TextView(this);
-        textView3.setText(getIntent().getStringExtra("trace"));
+        String trace = getIntent() == null ? null : getIntent().getStringExtra(CrashGuard.EXTRA_TRACE);
+        if (trace == null || trace.length() == 0) {
+            trace = readLastTrace();
+        }
+        textView3.setText(trace == null ? "未能读取崩溃信息" : trace);
         textView3.setTextColor(Color.parseColor("#FFCDD2"));
         textView3.setTextSize(2, 11.0f);
         textView3.setTypeface(Typeface.MONOSPACE);
@@ -53,5 +61,37 @@ public class CrashActivity extends Activity {
 
     private float dp(float f) {
         return TypedValue.applyDimension(1, f, getResources().getDisplayMetrics());
+    }
+
+    /** 崩溃页在独立进程，万一 Intent 没带上堆栈，就从落盘记录里取 */
+    private String readLastTrace() {
+        FileInputStream fileInputStream = null;
+        try {
+            File file = new File(new File(getFilesDir(), CrashGuard.DIR), CrashGuard.LAST);
+            if (!file.exists()) {
+                return null;
+            }
+            fileInputStream = new FileInputStream(file);
+            ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
+            byte[] bArr = new byte[4096];
+            while (true) {
+                int i = fileInputStream.read(bArr);
+                if (i < 0) {
+                    break;
+                }
+                byteArrayOutputStream.write(bArr, 0, i);
+            }
+            fileInputStream.close();
+            fileInputStream = null;
+            return byteArrayOutputStream.toString("UTF-8");
+        } catch (Throwable th) {
+            if (fileInputStream != null) {
+                try {
+                    fileInputStream.close();
+                } catch (Throwable th2) {
+                }
+            }
+            return null;
+        }
     }
 }

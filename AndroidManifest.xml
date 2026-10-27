@@ -11,6 +11,6 @@
             </intent-filter>
         </activity>
         <activity android:exported="false" android:name=".CityActivity" android:screenOrientation="portrait"/>
-        <activity android:exported="false" android:name=".CrashActivity"/>
+        <activity android:exported="false" android:name=".CrashActivity" android:process=":crash" android:taskAffinity="" android:excludeFromRecents="true"/>
     </application>
 </manifest>

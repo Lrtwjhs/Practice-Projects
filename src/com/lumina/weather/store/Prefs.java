@@ -57,11 +57,10 @@ public class Prefs {
                 break;
             }
         }
+        // 只保证北京存在（不可删除的常驻城市），不再强制置顶：
+        // 首位固定给定位城市，顺序由定位置顶与城市页拖动排序管理
         if (beijingAt < 0) {
-            arrayList.add(0, defaultCity());
-            changed = true;
-        } else if (beijingAt > 0) {
-            arrayList.add(0, arrayList.remove(beijingAt));
+            arrayList.add(defaultCity());
             changed = true;
         }
         if (arrayList.size() > MAX_CITIES) {

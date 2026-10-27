@@ -435,19 +435,22 @@ public class MainActivity extends Activity {
                 break;
             }
         }
-        int i3 = 0;
-        Models.City cityOld = null;
+        int i3;
+        Models.City cityOld;
         if (i >= 0) {
+            // 定位城市固定第一：替换旧的并置顶，与城市页的拖动排序规则一致
             cityOld = this.cities.get(i);
-            this.cities.set(i, city);
-            i3 = i;
+            this.cities.remove(i);
+            this.cities.add(0, city);
+            i3 = 0;
         } else {
             if (this.cities.size() >= Prefs.MAX_CITIES) {
                 toast("已满 " + Prefs.MAX_CITIES + " 个城市，请先删除一个");
                 return;
             }
-            this.cities.add(1, city);
-            i3 = 1;
+            cityOld = null;
+            this.cities.add(0, city);
+            i3 = 0;
         }
         Prefs prefs = Prefs.get(this);
         prefs.saveCities(this.cities);

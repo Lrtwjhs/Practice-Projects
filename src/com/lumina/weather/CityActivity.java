@@ -10,12 +10,14 @@ import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import com.lumina.weather.api.WeatherApi;
@@ -40,6 +42,35 @@ public class CityActivity extends Activity {
     private Locator locator;
     /* 收起动画的 180ms 里数据已变、界面未变，期间不再接受删除，避免按旧索引误删 */
     private boolean removing = false;
+    /* 长按拖动排序：北京固定在首位，其余行可拖动，松手保存 */
+    private boolean dragging = false;
+    private View dragView;
+    private int dragIndex = -1;
+    private float dragStartY;
+    private float rowDownY;
+
+    /** 拖动中的行跟手；未拖动时按下只做记录，事件放行给长按与点击 */
+    private final View.OnTouchListener rowTouch = new View.OnTouchListener() { // from class: com.lumina.weather.CityActivity.6
+        @Override // android.view.View.OnTouchListener
+        public boolean onTouch(View view, MotionEvent motionEvent) {
+            if (!CityActivity.this.dragging) {
+                if (motionEvent.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    CityActivity.this.rowDownY = motionEvent.getRawY();
+                }
+                return false;
+            }
+            int actionMasked = motionEvent.getActionMasked();
+            if (actionMasked == MotionEvent.ACTION_MOVE) {
+                CityActivity.this.onDragMove(motionEvent.getRawY());
+                return true;
+            }
+            if (actionMasked != MotionEvent.ACTION_UP && actionMasked != MotionEvent.ACTION_CANCEL) {
+                return true;
+            }
+            CityActivity.this.endDrag();
+            return true;
+        }
+    };
 
     @Override // android.app.Activity
     protected void onCreate(Bundle bundle) {
@@ -99,6 +130,15 @@ public class CityActivity extends Activity {
                 CityActivity.this.debounce.postDelayed(CityActivity.this.pendingSearch, 400L);
             }
         });
+        ((ScrollView) this.cityList.getParent()).setOnScrollChangeListener(new View.OnScrollChangeListener() { // from class: com.lumina.weather.CityActivity.8
+            @Override // android.view.View.OnScrollChangeListener
+            public void onScrollChange(View view, int i, int i2, int i3, int i4) {
+                // 拖动中内容滚了多少，跟手基准就补回多少，行保持在手指下方
+                if (CityActivity.this.dragging) {
+                    CityActivity.this.dragStartY -= i4;
+                }
+            }
+        });
         renderCities();
     }
 
@@ -107,7 +147,6 @@ public class CityActivity extends Activity {
         this.tvMyHeader.setText("我的城市 · " + this.cities.size() + "/" + Prefs.MAX_CITIES);
         LayoutInflater layoutInflaterFrom = LayoutInflater.from(this);
         for (int i = 0; i < this.cities.size(); i++) {
-            final int idx = i;
             Models.City city = this.cities.get(i);
             View viewInflate = layoutInflaterFrom.inflate(R.layout.item_city, (ViewGroup) this.cityList, false);
             ((TextView) viewInflate.findViewById(R.id.tvName)).setText(city.name);
@@ -119,19 +158,115 @@ public class CityActivity extends Activity {
                 textView.setText(strSubtitle);
             }
             viewInflate.findViewById(R.id.ivPin).setVisibility(city.located ? 0 : 8);
+            // 索引在拖动交换后会变，点击时按视图在列表中的实际位置取，不用渲染时捕获的值
             viewInflate.setOnClickListener(new View.OnClickListener() { // from class: com.lumina.weather.CityActivity.4
                 @Override // android.view.View.OnClickListener
                 public void onClick(View view) {
-                    CityActivity.this.select(idx);
+                    CityActivity.this.select(CityActivity.this.cityList.indexOfChild(view));
                 }
             });
             viewInflate.findViewById(R.id.btnDelete).setOnClickListener(new View.OnClickListener() { // from class: com.lumina.weather.CityActivity.5
                 @Override // android.view.View.OnClickListener
                 public void onClick(View view) {
-                    CityActivity.this.removeCity(idx);
+                    CityActivity.this.removeCity(CityActivity.this.cityList.indexOfChild(((View) view.getParent())));
                 }
             });
+            viewInflate.setOnLongClickListener(new View.OnLongClickListener() { // from class: com.lumina.weather.CityActivity.7
+                @Override // android.view.View.OnLongClickListener
+                public boolean onLongClick(View view) {
+                    CityActivity.this.startDrag(view);
+                    return true;
+                }
+            });
+            viewInflate.setOnTouchListener(this.rowTouch);
             this.cityList.addView(viewInflate);
+        }
+    }
+
+    /**
+     * 长按进入拖动。首位固定（定位城市，没有则北京常驻），其余行可拖动；
+     * 拖动行抬升并跟手，跨过相邻行中心时实时交换，松手落位并保存。
+     */
+    private void startDrag(View view) {
+        if (this.dragging || this.removing) {
+            return;
+        }
+        int indexOfChild = this.cityList.indexOfChild(view);
+        if (indexOfChild < 0) {
+            return;
+        }
+        if (indexOfChild == 0) {
+            toast(this.cities.get(0).located ? "定位城市固定在首位" : "北京为常驻城市，位置固定");
+            return;
+        }
+        this.dragging = true;
+        this.dragView = view;
+        this.dragIndex = indexOfChild;
+        this.dragStartY = this.rowDownY;
+        view.animate().scaleX(1.03f).scaleY(1.03f).alpha(0.9f).setDuration(120L).setInterpolator(new DecelerateInterpolator()).start();
+        // 拖动期间不让 ScrollView 抢走后续事件
+        view.getParent().requestDisallowInterceptTouchEvent(true);
+    }
+
+    private void onDragMove(float rawY) {
+        float f = rawY - this.dragStartY;
+        this.dragView.setTranslationY(f);
+        int top = this.dragView.getTop() + ((int) f) + (this.dragView.getHeight() / 2);
+        int i = this.dragIndex;
+        for (int i2 = 1; i2 < this.cityList.getChildCount(); i2++) {
+            if (i2 == this.dragIndex) {
+                continue;
+            }
+            View childAt = this.cityList.getChildAt(i2);
+            int height = childAt.getTop() + (childAt.getHeight() / 2);
+            if (this.dragIndex < i2 && top > height) {
+                i = Math.max(i, i2);
+            }
+            if (this.dragIndex > i2 && top < height) {
+                i = Math.min(i, i2);
+            }
+        }
+        // 手指贴近上下边缘时列表自动滚动；滚动量由监听器补回基准，行保持贴手
+        ScrollView scrollView = (ScrollView) this.cityList.getParent();
+        int[] iArr = new int[2];
+        scrollView.getLocationOnScreen(iArr);
+        if (rawY < iArr[1] + 140) {
+            scrollView.smoothScrollBy(0, -16);
+        } else if (rawY > iArr[1] + scrollView.getHeight() - 140) {
+            scrollView.smoothScrollBy(0, 16);
+        }
+        if (i != this.dragIndex) {
+            swapRows(this.dragIndex, i);
+            this.dragIndex = i;
+            this.dragStartY = rawY;
+        }
+    }
+
+    /** 数据与视图同时交换；被让位的行从原视觉位置滑到新位置，其余行不受扰动 */
+    private void swapRows(int i, int i2) {
+        // 两边都必须是"摘出再插入"的移位语义：相邻交换时与两端对调等价，
+        // 跨多行时 Collections.swap 只换两端、中间不动，会和视图的移位错开
+        Models.City cityRemove = this.cities.remove(i);
+        this.cities.add(i2, cityRemove);
+        View childAt = this.cityList.getChildAt(i2);
+        float top = childAt.getTop();
+        View childAt2 = this.cityList.getChildAt(i);
+        this.cityList.removeView(childAt2);
+        this.cityList.addView(childAt2, i2);
+        childAt.setTranslationY(top - childAt.getTop());
+        childAt.animate().translationY(0.0f).setDuration(150L).setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    private void endDrag() {
+        if (this.dragView != null) {
+            this.dragView.animate().translationY(0.0f).scaleX(1.0f).scaleY(1.0f).alpha(1.0f).setDuration(150L).setInterpolator(new DecelerateInterpolator()).start();
+            this.dragView.getParent().requestDisallowInterceptTouchEvent(false);
+        }
+        this.dragging = false;
+        this.dragView = null;
+        this.dragIndex = -1;
+        if (this.cities != null) {
+            Prefs.get(this).saveCities(this.cities);
         }
     }
 
@@ -147,7 +282,7 @@ public class CityActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void removeCity(int i) {
-        if (this.removing) {
+        if (this.removing || this.dragging) {
             return;
         }
         Models.City cityTarget = this.cities.get(i);
@@ -360,21 +495,20 @@ public class CityActivity extends Activity {
                 break;
             }
         }
-        int i3 = 0;
         if (i >= 0) {
-            this.cities.set(i, city);
-            i3 = i;
+            // 已有定位城市：替换并挪回首 位，定位城市固定第一、不参与拖动
+            this.cities.remove(i);
+            this.cities.add(0, city);
         } else {
             if (this.cities.size() >= Prefs.MAX_CITIES) {
                 toast("已满 " + Prefs.MAX_CITIES + " 个城市，请先删除一个");
                 return;
             }
-            this.cities.add(1, city);
-            i3 = 1;
+            this.cities.add(0, city);
         }
         Prefs prefs = Prefs.get(this);
         prefs.saveCities(this.cities);
-        prefs.setCurrentIndex(i3);
+        prefs.setCurrentIndex(0);
         prefs.setCurrentKey(city.key());
         toast("已定位到 " + (city.detail.isEmpty() ? city.name : city.name + city.detail));
         setResult(-1);

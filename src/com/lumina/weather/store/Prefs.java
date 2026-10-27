@@ -51,12 +51,14 @@ public class Prefs {
         }
         boolean changed = false;
         // 首装保底：只在这台机第一次建立城市列表时补一个北京垫底，
-        // 定位成功后置顶到首位、北京顺延第二。之后用户删光不会再生——
-        // 那时走主页"定位中"引导，由定位重建。北京是普通城市，可删可拖。
-        if (arrayList.isEmpty() && !this.sp.getBoolean("bootstrapped", false)) {
-            arrayList.add(defaultCity());
+        // 定位成功后置顶到首位、北京顺延第二。标记无论列表是否为空都要置位——
+        // 老版本升级上来的用户列表非空，若不置位，日后删光会又冒出北京
+        if (!this.sp.getBoolean("bootstrapped", false)) {
+            if (arrayList.isEmpty()) {
+                arrayList.add(defaultCity());
+                changed = true;
+            }
             this.sp.edit().putBoolean("bootstrapped", true).apply();
-            changed = true;
         }
         // 总数上限 10 = 定位城 1 + 手动城市 9，定位城单独占一个槽位
         if (arrayList.size() > MAX_CITIES) {

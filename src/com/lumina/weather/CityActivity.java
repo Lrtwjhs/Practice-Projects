@@ -517,7 +517,21 @@ public class CityActivity extends Activity {
             this.cities.remove(i);
             this.cities.add(0, city);
         } else {
-            // 定位城独占槽位不占手动名额：9 手动 + 1 定位恰为上限，无需拒绝
+            // 定位城独占槽位不占手动名额。老版本数据可能已有 10 个手动城（当时上限按总数算），
+            // 定位城必须先挤掉一个再进，否则总数 11 会在下次读取时被截断，静默丢掉末尾城市
+            while (this.cities.size() >= Prefs.MAX_CITIES) {
+                int i3 = -1;
+                for (int i4 = this.cities.size() - 1; i4 >= 0; i4--) {
+                    if (!this.cities.get(i4).located) {
+                        i3 = i4;
+                        break;
+                    }
+                }
+                if (i3 < 0) {
+                    break;
+                }
+                this.cities.remove(i3);
+            }
             this.cities.add(0, city);
         }
         Prefs prefs = Prefs.get(this);

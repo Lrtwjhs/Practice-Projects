@@ -552,6 +552,23 @@ public class MainActivity extends Activity {
         endSpin();
     }
 
+    /** 给定位城腾位：总数到上限时挤掉最后一个手动城市，避免超出后被截断静默丢数据 */
+    private void trimForLocated() {
+        while (this.cities.size() >= Prefs.MAX_CITIES) {
+            int i = -1;
+            for (int i2 = this.cities.size() - 1; i2 >= 0; i2--) {
+                if (!this.cities.get(i2).located) {
+                    i = i2;
+                    break;
+                }
+            }
+            if (i < 0) {
+                return;
+            }
+            this.cities.remove(i);
+        }
+    }
+
     /* JADX INFO: Access modifiers changed from: private */
     public void applyLocated(final Models.City city, final boolean manual) {
         if (this.switching) {
@@ -582,8 +599,10 @@ public class MainActivity extends Activity {
             cityOld = this.cities.get(i);
             this.cities.set(i, city);
         } else {
-            // 定位城独占槽位不占手动名额：9 手动 + 1 定位恰为上限，无需拒绝
+            // 定位城独占槽位不占手动名额。老版本数据可能已有 10 个手动城（当时上限按总数算），
+            // 定位城必须先挤掉一个再进，否则总数 11 会在下次读取时被截断，静默丢掉末尾城市
             cityOld = null;
+            trimForLocated();
             this.cities.add(0, city);
         }
         Prefs prefs = Prefs.get(this);
@@ -605,6 +624,13 @@ public class MainActivity extends Activity {
         }
         // 进 App 就在定位城：无论自动手动都落位显示。
         // 反馈（城市名轻点 + toast）只留给手动定位与定位城首次建立
+        if (zExisted && i != 0) {
+            // 老版本数据把定位城插在第 2 位、拖动也可能让它离开首位：
+            // 不挪回首位的话下面 index=0 会落到别的城市上，显示与定位城对不上
+            this.cities.remove(i);
+            this.cities.add(0, city);
+            prefs.saveCities(this.cities);
+        }
         this.index = 0;
         prefs.setCurrentIndex(0);
         prefs.setCurrentKey(city.key());

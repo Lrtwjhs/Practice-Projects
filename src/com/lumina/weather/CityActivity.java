@@ -55,6 +55,8 @@ public class CityActivity extends Activity {
     private float rowDownY;
     /* 按下时手指到行中心的距离。拖动中「手指位置 + 此偏移」即行中心，判定不再逐格滞后 */
     private float dragGrabOffset;
+    /* 相邻两行的间距（行高 + 外边距）。让位时其他行按它整体平移一格 */
+    private int rowStep;
 
     /** 拖动中的行跟手；未拖动时按下只做记录，事件放行给长按与点击 */
     private final View.OnTouchListener rowTouch = new View.OnTouchListener() { // from class: com.lumina.weather.CityActivity.6
@@ -153,6 +155,10 @@ public class CityActivity extends Activity {
     }
 
     private void renderCities() {
+        if (this.dragging) {
+            // 拖动中被外部重建（如定位回调）：先静默收手，别让后续操作落在已失效的行上
+            cancelDragQuiet();
+        }
         this.cityList.removeAllViews();
         this.tvMyHeader.setText("我的城市 · " + this.cities.size() + "/" + Prefs.MAX_CITIES);
         LayoutInflater layoutInflaterFrom = LayoutInflater.from(this);
@@ -213,6 +219,18 @@ public class CityActivity extends Activity {
         this.dragIndex = indexOfChild;
         this.dragTarget = indexOfChild;
         this.dragStartY = this.rowDownY;
+        // 行步距 = 相邻两行顶部间距（含外边距），让位时其他行按它整体挪一格
+        int childCount = this.cityList.getChildCount();
+        if (indexOfChild + 1 < childCount) {
+            this.rowStep = this.cityList.getChildAt(indexOfChild + 1).getTop() - view.getTop();
+        } else if (indexOfChild > 0) {
+            this.rowStep = view.getTop() - this.cityList.getChildAt(indexOfChild - 1).getTop();
+        } else {
+            this.rowStep = view.getHeight();
+        }
+        if (this.rowStep <= 0) {
+            this.rowStep = view.getHeight() > 0 ? view.getHeight() : 1;
+        }
         int[] iArr = new int[2];
         view.getLocationOnScreen(iArr);
         this.dragGrabOffset = (iArr[1] + (view.getHeight() / 2)) - this.rowDownY;
@@ -222,30 +240,46 @@ public class CityActivity extends Activity {
     }
 
     private void onDragMove(float rawY) {
-        // 拖动全程只让被拖行跟手（纯 translationY），其他行不动，零 relayout 才丝滑；
-        // 目标行只记录，松手时一次性重排
+        if (this.dragView == null || this.cityList.indexOfChild(this.dragView) < 0) {
+            // 列表被重建过（定位回调、搜索等），拖动目标已不在树上，立即收手
+            endDrag();
+            return;
+        }
+        // 跟手位移，并钳制在可到达范围内：定位城固定首位时不能拖到它上面去
+        int first = this.cities.get(0).located ? 1 : 0;
         float f = rawY - this.dragStartY;
+        View firstRow = this.cityList.getChildAt(first);
+        View lastRow = this.cityList.getChildAt(this.cityList.getChildCount() - 1);
+        if (firstRow != null && lastRow != null) {
+            float minTy = firstRow.getTop() - this.dragView.getTop();
+            float maxTy = (lastRow.getTop() + lastRow.getHeight() - this.dragView.getHeight()) - this.dragView.getTop();
+            f = Math.max(minTy, Math.min(maxTy, f));
+        }
         this.dragView.setTranslationY(f);
         // 手指直接映射目标行：手指（加固定抓握偏移）落到哪行的区间内就指向哪行。
-        // 下行用上边界、上行用下边界，整行宽滞回带，不会在边界抖动
+        // 判定用「让位后」的位置（getTop + 当前让位偏移），避免与视觉脱节
         int[] iArr = new int[2];
         this.cityList.getLocationOnScreen(iArr);
         int dragCenter = (((int) (rawY + this.dragGrabOffset)) - iArr[1]);
-        // 定位城固定首位时第 0 行不参与；没有定位城时第 0 行也是普通城，可以换入
-        int first = this.cities.get(0).located ? 1 : 0;
         int i = this.dragIndex;
         for (int i2 = first; i2 < this.cityList.getChildCount(); i2++) {
             if (i2 == this.dragIndex) {
                 continue;
             }
             View childAt = this.cityList.getChildAt(i2);
-            if (this.dragIndex < i2 && dragCenter > childAt.getTop()) {
+            if (childAt == null) {
+                continue;
+            }
+            int top = childAt.getTop() + ((int) childAt.getTranslationY());
+            if (this.dragIndex < i2 && dragCenter > top) {
                 i = Math.max(i, i2);
-            } else if (this.dragIndex > i2 && dragCenter < childAt.getTop() + childAt.getHeight()) {
+            } else if (this.dragIndex > i2 && dragCenter < top + childAt.getHeight()) {
                 i = Math.min(i, i2);
             }
         }
         this.dragTarget = i;
+        // 其余行实时让位：被拖行让开的位置由它们平移补上（纯 translation，不重建）
+        applyShift(this.dragIndex, i);
         // 手指贴近上下边缘时列表自动滚动；滚动量由监听器补回基准，行保持贴手
         ScrollView scrollView = this.cityScroll;
         if (scrollView != null) {
@@ -258,23 +292,75 @@ public class CityActivity extends Activity {
         }
     }
 
-    private void endDrag() {
-        if (this.dragView != null) {
-            this.dragView.getParent().requestDisallowInterceptTouchEvent(false);
+    /** 其余行实时让位：被拖行从 from 挪到 to，中间的行整体平移一格让出空位 */
+    private void applyShift(int from, int to) {
+        int lo = Math.min(from, to);
+        int hi = Math.max(from, to);
+        for (int k = 0; k < this.cityList.getChildCount(); k++) {
+            View row = this.cityList.getChildAt(k);
+            if (row == null || row == this.dragView) {
+                continue;
+            }
+            float ty = 0.0f;
+            if (to > from && k > from && k <= hi) {
+                ty = -this.rowStep;          // 往下拖：中间行上移让位
+            } else if (to < from && k >= lo && k < from) {
+                ty = this.rowStep;           // 往上拖：中间行下移让位
+            }
+            if (row.getTranslationY() != ty) {
+                row.animate().translationY(ty).setDuration(120L).setInterpolator(new DecelerateInterpolator()).start();
+            }
         }
-        if (this.dragTarget >= 0 && this.dragTarget != this.dragIndex) {
-            // 数据先重排，再整表重绘落位；拖动中的 scale/alpha/translationY 一并清掉
-            Models.City cityRemove = this.cities.remove(this.dragIndex);
-            this.cities.add(this.dragTarget, cityRemove);
-            renderCities();
-        } else if (this.dragView != null) {
-            // 原地松手：只还原拖动的缩放/透明度/位移
-            this.dragView.animate().translationY(0.0f).scaleX(1.0f).scaleY(1.0f).alpha(1.0f).setDuration(120L).setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    /** 拖动中被外部重建列表（定位回调等）时静默收手，避免继续操作已失效的行 */
+    private void cancelDragQuiet() {
+        if (this.dragView != null) {
+            if (this.dragView.getParent() != null) {
+                this.dragView.getParent().requestDisallowInterceptTouchEvent(false);
+            }
+            this.dragView.setTranslationY(0.0f);
+            this.dragView.setScaleX(1.0f);
+            this.dragView.setScaleY(1.0f);
+            this.dragView.setAlpha(1.0f);
         }
         this.dragging = false;
         this.dragView = null;
         this.dragIndex = -1;
         this.dragTarget = -1;
+    }
+
+    private void endDrag() {
+        View viewOld = this.dragView;
+        if (viewOld != null && viewOld.getParent() != null) {
+            viewOld.getParent().requestDisallowInterceptTouchEvent(false);
+        }
+        // 先撤销所有让位平移，再决定落位，避免残留位移跟着重绘一起错位
+        for (int k = 0; k < this.cityList.getChildCount(); k++) {
+            View row = this.cityList.getChildAt(k);
+            if (row != null && row != viewOld) {
+                row.setTranslationY(0.0f);
+            }
+        }
+        if (viewOld != null) {
+            viewOld.setTranslationY(0.0f);
+        }
+        boolean moved = this.dragTarget >= 0 && this.dragIndex >= 0
+                && this.dragTarget != this.dragIndex
+                && this.dragIndex < this.cities.size();
+        // 先清状态再重绘，防止 renderCities 里的收手逻辑再次进入 endDrag
+        this.dragging = false;
+        this.dragView = null;
+        this.dragIndex = -1;
+        this.dragTarget = -1;
+        if (moved) {
+            Models.City cityRemove = this.cities.remove(this.dragTarget == -1 ? 0 : this.dragIndex);
+            this.cities.add(Math.min(this.dragTarget, this.cities.size()), cityRemove);
+            renderCities();
+        } else if (viewOld != null) {
+            // 原地松手：还原拖动的缩放/透明度
+            viewOld.animate().scaleX(1.0f).scaleY(1.0f).alpha(1.0f).setDuration(120L).setInterpolator(new DecelerateInterpolator()).start();
+        }
         if (this.cities != null) {
             Prefs.get(this).saveCities(this.cities);
         }

@@ -486,6 +486,19 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    /* 定位前显示的城市名，失败时用来还原「定位中…」 */
+    private String locateNameBefore;
+
+    /** 定位失败后还原顶部城市名（成功时由 showCity 自己覆盖，无需调用） */
+    private void restoreCityName() {
+        if (this.locateNameBefore != null && !this.locateNameBefore.isEmpty()) {
+            this.tvCity.setText(this.locateNameBefore);
+        } else if (this.cities != null && !this.cities.isEmpty() && this.index >= 0 && this.index < this.cities.size()) {
+            this.tvCity.setText(this.cities.get(this.index).name);
+        }
+        this.locateNameBefore = null;
+    }
+
     private String displayName(Models.City city) {
         if (city == null) {
             return "";
@@ -531,11 +544,15 @@ public class MainActivity extends Activity {
                     if (manual || MainActivity.this.emptyMode) {
                         MainActivity.this.toast(str);
                     }
+                    // 定位失败要把「定位中…」还原回原城市名，否则顶部一直挂着定位中
+                    MainActivity.this.restoreCityName();
                 }
             });
         }
-        // 点下定位先给一句「正在定位…」：转圈和脉动太隐蔽，反查地名在网络不顺时
-        // 又可能要等几秒，用户无从确认刚才那一下有没有生效。成功/失败提示顺延 1~2 秒，可接受
+        // 点下定位先给反馈：顶部城市行直接写「定位中…」（页面内常驻，不会一闪而过），
+        // 再补一句 toast。反查地名在网络不顺时要等几秒，只有转圈和脉动太隐蔽
+        this.locateNameBefore = this.tvCity.getText().toString();
+        this.tvCity.setText("定位中…");
         this.locateBusy = true;
         beginSpin();
         startBreathe();

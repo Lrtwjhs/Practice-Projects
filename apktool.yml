@@ -10,7 +10,7 @@ packageInfo:
   forcedPackageId: 127
 versionInfo:
   versionCode: 20
-  versionName: 3.0.6-beta
+  versionName: 3.0.6-Beta
 doNotCompress:
 - arsc
 - png

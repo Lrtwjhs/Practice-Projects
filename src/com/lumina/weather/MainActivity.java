@@ -206,6 +206,11 @@ public class MainActivity extends Activity {
         int i3 = this.index;
         String strOldKey = (i3 >= 0 && i3 < this.cities.size()) ? this.cities.get(i3).key() : null;
         this.cities = Prefs.get(this).getCities();
+        if (this.cities.isEmpty()) {
+            this.index = 0;
+            showCity();
+            return;
+        }
         int iResolveIndex = Prefs.get(this).resolveIndex(this.cities);
         // 判据用城市本身而不是索引：删掉当前城市后 currentIndex 会落到同一索引上的另一个城市，
         // 索引没变但城市换了，原先这种情况会退回整屏硬切
@@ -321,11 +326,19 @@ public class MainActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void showCity() {
+        if (this.cities.isEmpty()) {
+            showEmptyState();
+            return;
+        }
+        if (this.index < 0 || this.index >= this.cities.size()) {
+            this.index = 0;
+        }
         Models.City city = this.cities.get(this.index);
         Models.Bundle bundleLoadWeatherCache = Prefs.get(this).loadWeatherCache(city.key());
         if (bundleLoadWeatherCache != null) {
             this.lastFull = bundleLoadWeatherCache.fetchTime;
             render(bundleLoadWeatherCache);
+            refresh(false);
         } else {
             this.placeholder = true;
             this.lastBundle = null;
@@ -349,9 +362,37 @@ public class MainActivity extends Activity {
             if (this.hourlyChart != null) {
                 this.hourlyChart.setHours(null, true);
             }
-            beginSpin();
+            // 转圈计数在 refresh 内部、确认任务真正开跑后才加：
+            // 原先在 showCity 先加，定位与天气并发时 loading=true 直接返回，
+            // 这次计数永远等不到配对的收尾，按钮会永久旋转
+            refresh(true);
         }
-        refresh(false);
+    }
+
+    /** 列表为空（首装或删光）：占位引导定位，成功后 applyLocated 建立第一城 */
+    private void showEmptyState() {
+        this.placeholder = true;
+        this.lastBundle = null;
+        this.lastFull = 0L;
+        this.tvCity.setText("定位中");
+        this.ivLocated.setVisibility(0);
+        this.ivLocated.setAlpha(0.9f);
+        this.tvTemp.setText("--°");
+        this.tvCond.setText("正在定位你的城市…");
+        this.tvFeels.setText("");
+        this.tvAqi.setVisibility(8);
+        for (DailyRow dailyRow : this.dailyRows) {
+            dailyRow.root.setVisibility(View.GONE);
+        }
+        for (LinearLayout linearLayout : this.detailCells) {
+            linearLayout.setVisibility(View.GONE);
+        }
+        for (LinearLayout linearLayout2 : this.lifeCells) {
+            linearLayout2.setVisibility(View.GONE);
+        }
+        if (this.hourlyChart != null) {
+            this.hourlyChart.setHours(null, true);
+        }
     }
 
     /** 需要转圈的进行中流程数（占位加载 / 手动刷新 / 定位），全部结束才停 */
@@ -441,8 +482,8 @@ public class MainActivity extends Activity {
                 @Override // com.lumina.weather.util.Locator.Callback
                 public void onError(String str) {
                     MainActivity.this.endLocateUi();
-                    // 启动时的自动定位失败不提示，只有用户手动点的定位才报错
-                    if (manual) {
+                    // 手动点的定位必报错；列表为空时页面停在"定位中"，失败也得说一声
+                    if (manual || MainActivity.this.cities.isEmpty()) {
                         MainActivity.this.toast(str);
                     }
                 }
@@ -526,9 +567,16 @@ public class MainActivity extends Activity {
         if (cityOld != null && !cityOld.key().equals(city.key())) {
             prefs.clearWeatherCache(cityOld.key());
         }
-        // 进 App 就在定位城：无论自动手动都切过去显示。
-        // 反馈（城市名轻点 + toast）只留给手动定位与定位城首次建立，
-        // 启动时的自动刷新是例行公事，不出声
+        // 静默保位（启动时的例行刷新且定位城已在）：只原位更新数据，不切页不打扰。
+        // 强切只能发生在手动定位或定位城首次建立——否则用户刚切到的新城会被拽回去
+        if (!manual && zExisted) {
+            if (this.index == 0 && this.lastBundle != null && this.lastBundle.city != null && this.lastBundle.city.key().equals(cityOld.key())) {
+                showCity();
+            }
+            return;
+        }
+        // 进 App 就在定位城：无论自动手动都落位显示。
+        // 反馈（城市名轻点 + toast）只留给手动定位与定位城首次建立
         this.index = 0;
         prefs.setCurrentIndex(0);
         prefs.setCurrentKey(city.key());
@@ -575,6 +623,9 @@ public class MainActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void refresh(boolean z) {
+        if (this.cities.isEmpty() || this.index < 0 || this.index >= this.cities.size()) {
+            return;
+        }
         if (!this.loading) {
             final Models.City city = this.cities.get(this.index);
             this.loading = true;

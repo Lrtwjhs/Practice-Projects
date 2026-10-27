@@ -50,19 +50,8 @@ public class Prefs {
         } catch (Exception e) {
         }
         boolean changed = false;
-        int beijingAt = -1;
-        for (int i = 0; i < arrayList.size(); i++) {
-            if (isDefaultCity(arrayList.get(i))) {
-                beijingAt = i;
-                break;
-            }
-        }
-        // 只保证北京存在（不可删除的常驻城市），不再强制置顶：
-        // 首位固定给定位城市，顺序由定位置顶与城市页拖动排序管理
-        if (beijingAt < 0) {
-            arrayList.add(defaultCity());
-            changed = true;
-        }
+        // 不再有常驻城市：列表可以为空，进 App 由定位建立第一个城市。
+        // 旧版本存下的北京按普通城市对待，可删除、可拖动
         if (arrayList.size() > MAX_CITIES) {
             arrayList = new ArrayList<>(arrayList.subList(0, MAX_CITIES));
             changed = true;

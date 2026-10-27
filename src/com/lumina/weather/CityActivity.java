@@ -42,7 +42,7 @@ public class CityActivity extends Activity {
     private Locator locator;
     /* 收起动画的 180ms 里数据已变、界面未变，期间不再接受删除，避免按旧索引误删 */
     private boolean removing = false;
-    /* 长按拖动排序：北京固定在首位，其余行可拖动，松手保存 */
+    /* 长按拖动排序：定位城固定在首位，其余行可拖动，松手保存 */
     private boolean dragging = false;
     private View dragView;
     private int dragIndex = -1;
@@ -184,8 +184,7 @@ public class CityActivity extends Activity {
     }
 
     /**
-     * 长按进入拖动。首位固定（定位城市，没有则北京常驻），其余行可拖动；
-     * 拖动行抬升并跟手，跨过相邻行中心时实时交换，松手落位并保存。
+     * 长按进入拖动。定位城市在首位时固定不动，其余行可拖动，松手保存。
      */
     private void startDrag(View view) {
         if (this.dragging || this.removing) {
@@ -195,8 +194,8 @@ public class CityActivity extends Activity {
         if (indexOfChild < 0) {
             return;
         }
-        if (indexOfChild == 0) {
-            toast(this.cities.get(0).located ? "定位城市固定在首位" : "北京为常驻城市，位置固定");
+        if (indexOfChild == 0 && this.cities.get(0).located) {
+            toast("定位城市固定在首位");
             return;
         }
         this.dragging = true;
@@ -305,17 +304,19 @@ public class CityActivity extends Activity {
             return;
         }
         Models.City cityTarget = this.cities.get(i);
-        if (Prefs.isDefaultCity(cityTarget)) {
-            toast("北京为常驻城市，不可删除");
-            return;
-        }
-        if (this.cities.size() <= 1) {
-            toast("至少保留一个城市");
-            return;
-        }
         this.removing = true;
         Prefs prefs = Prefs.get(this);
         Models.City cityRemove = this.cities.remove(i);
+        // 允许删光：空列表回到主页会显示定位引导，定位成功即重建第一城
+        if (this.cities.isEmpty()) {
+            prefs.setCurrentIndex(0);
+            prefs.setCurrentKey("");
+            prefs.saveCities(this.cities);
+            this.removing = false;
+            setResult(-1);
+            finish();
+            return;
+        }
         int currentIndex = prefs.getCurrentIndex();
         // 先按删除位置平移，再按新长度兜底。
         // 反过来的话，删掉前面的城市时旧索引可能已越过新长度，被误判成"删的是末尾"而重置到首个城市。
@@ -455,10 +456,6 @@ public class CityActivity extends Activity {
     public void addCity(Models.City city) {
         if (this.cities.size() >= Prefs.MAX_CITIES) {
             toast("最多保存 " + Prefs.MAX_CITIES + " 个城市，请先删除一个");
-            return;
-        }
-        if (Prefs.isDefaultCity(city)) {
-            toast("北京已是常驻城市");
             return;
         }
         Iterator<Models.City> it = this.cities.iterator();

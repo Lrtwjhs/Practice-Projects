@@ -73,9 +73,15 @@ public class WeatherApi {
                         city.name = trimCitySuffix(strOptString);
                         city.admin = jSONObjectOptJSONObject.optString("admin1", "");
                         city.country = jSONObjectOptJSONObject.optString("country", "");
-                        city.lat = jSONObjectOptJSONObject.optDouble("latitude");
-                        city.lon = jSONObjectOptJSONObject.optDouble("longitude");
+                        city.lat = jSONObjectOptJSONObject.optDouble("latitude", Double.NaN);
+                        city.lon = jSONObjectOptJSONObject.optDouble("longitude", Double.NaN);
                         city.population = jSONObjectOptJSONObject.optLong("population", 0L);
+                        // 没有经纬的结果既存不进缓存也无法查天气（URL 里会出现 NaN），
+                        // 与其留一个点了就报错的条目，不如直接丢掉
+                        if (Double.isNaN(city.lat) || Double.isNaN(city.lon)
+                                || Double.isInfinite(city.lat) || Double.isInfinite(city.lon)) {
+                            continue;
+                        }
                         if (isCityLevel(jSONObjectOptJSONObject.optString("feature_code", ""))) {
                             arrayList.add(city);
                         } else if (city.population >= 100000) {
@@ -208,7 +214,14 @@ public class WeatherApi {
         if (jSONArray == null || jSONArray.length() == 0) {
             return null;
         }
-        JSONObject jSONObjectProps = jSONArray.optJSONObject(0).optJSONObject("properties");
+        JSONObject jSONObjectFeature = jSONArray.optJSONObject(0);
+        // features[0] 可能不是对象，也可能没有 properties（OSM 里个别要素只带 geometry）：
+        // 原先直接 .optJSONObject("properties") 再取字段会 NPE，被外层 catch 吞掉后
+        // 本该显示的地名被降级成「当前位置 + 坐标」
+        JSONObject jSONObjectProps = jSONObjectFeature == null ? null : jSONObjectFeature.optJSONObject("properties");
+        if (jSONObjectProps == null) {
+            return null;
+        }
         String strName = jSONObjectProps.optString("name", "");
         String strCity = jSONObjectProps.optString("city", "");
         String strState = jSONObjectProps.optString("state", "");
@@ -228,16 +241,31 @@ public class WeatherApi {
         return city;
     }
 
+    /**
+     * 数组下标取值并挡掉 NaN / 无穷。
+     * JSONArray.optDouble(i) 没有「默认值」重载，接口给的 null 会原样变成 NaN；
+     * 这些值会直接进曲线绘制和文案拼装，必须先过滤。
+     */
+    private static double at(JSONArray jSONArray, int i, double d) {
+        if (jSONArray == null) {
+            return d;
+        }
+        double dOptDouble = jSONArray.optDouble(i);
+        return (Double.isNaN(dOptDouble) || Double.isInfinite(dOptDouble)) ? d : dOptDouble;
+    }
+
     private static void parseCurrent(JSONObject jSONObject, Models.Current current) {
         if (jSONObject != null) {
-            current.temp = jSONObject.optDouble("temperature_2m");
-            current.feelsLike = jSONObject.optDouble("apparent_temperature");
+            // 全部给 0 兜底：Open-Meteo 在个别时段会把字段给成 null，optDouble 无默认值时
+            // 返回 NaN，会一路传到 Math.round()（显示成 0°）和 sameCurrent（误判成「没变」）
+            current.temp = jSONObject.optDouble("temperature_2m", 0.0d);
+            current.feelsLike = jSONObject.optDouble("apparent_temperature", 0.0d);
             current.humidity = jSONObject.optInt("relative_humidity_2m");
             current.isDay = jSONObject.optInt("is_day", 1) == 1;
             current.weatherCode = jSONObject.optInt("weather_code");
-            current.cloudCover = jSONObject.optDouble("cloud_cover");
-            current.pressure = jSONObject.optDouble("surface_pressure");
-            current.windSpeed = jSONObject.optDouble("wind_speed_10m");
+            current.cloudCover = jSONObject.optDouble("cloud_cover", 0.0d);
+            current.pressure = jSONObject.optDouble("surface_pressure", 0.0d);
+            current.windSpeed = jSONObject.optDouble("wind_speed_10m", 0.0d);
             current.windDir = jSONObject.optInt("wind_direction_10m");
             current.time = jSONObject.optString("time");
         }
@@ -300,9 +328,16 @@ public class WeatherApi {
                 for (int i2 = i; i2 < jSONArrayOptJSONArray.length() && bundle.hours.size() < 25; i2++) {
                     Models.Hourly hourly = new Models.Hourly();
                     hourly.time = jSONArrayOptJSONArray.optString(i2);
-                    if (jSONArrayOptJSONArray2 != null) {
-                        hourly.temp = jSONArrayOptJSONArray2.optDouble(i2);
+                    double dTemp = at(jSONArrayOptJSONArray2, i2, Double.NaN);
+                    if (Double.isNaN(dTemp)) {
+                        // 缺值沿用上一个小时，曲线才不会突然掉到 0 度；整段都缺则跳过后面的补位
+                        if (bundle.hours.isEmpty()) {
+                            dTemp = 0.0d;
+                        } else {
+                            dTemp = bundle.hours.get(bundle.hours.size() - 1).temp;
+                        }
                     }
+                    hourly.temp = dTemp;
                     if (jSONArrayOptJSONArray3 != null) {
                         hourly.code = jSONArrayOptJSONArray3.optInt(i2);
                     }
@@ -312,7 +347,12 @@ public class WeatherApi {
                     bundle.hours.add(hourly);
                 }
                 if (jSONArrayOptJSONArray5 != null && i < jSONArrayOptJSONArray5.length()) {
-                    bundle.current.visibility = jSONArrayOptJSONArray5.optDouble(i) / 1000.0d;
+                    // visibility 是米，个别地区模型给 null：只在拿到有效值时才覆盖，
+                    // 否则原本会写成 NaN，详情页显示「能见度 NaN 公里」
+                    double dVis = at(jSONArrayOptJSONArray5, i, Double.NaN);
+                    if (!Double.isNaN(dVis)) {
+                        bundle.current.visibility = dVis / 1000.0d;
+                    }
                 }
             }
         }
@@ -334,27 +374,19 @@ public class WeatherApi {
                     if (jSONArrayOptJSONArray7 != null) {
                         daily.code = jSONArrayOptJSONArray7.optInt(i3);
                     }
-                    if (jSONArrayOptJSONArray8 != null) {
-                        daily.tMax = jSONArrayOptJSONArray8.optDouble(i3);
-                    }
-                    if (jSONArrayOptJSONArray9 != null) {
-                        daily.tMin = jSONArrayOptJSONArray9.optDouble(i3);
-                    }
+                    daily.tMax = at(jSONArrayOptJSONArray8, i3, 0.0d);
+                    daily.tMin = at(jSONArrayOptJSONArray9, i3, 0.0d);
                     if (jSONArrayOptJSONArray10 != null) {
                         daily.sunrise = jSONArrayOptJSONArray10.optString(i3);
                     }
                     if (jSONArrayOptJSONArray11 != null) {
                         daily.sunset = jSONArrayOptJSONArray11.optString(i3);
                     }
-                    if (jSONArrayOptJSONArray12 != null) {
-                        daily.uvMax = jSONArrayOptJSONArray12.optDouble(i3);
-                    }
+                    daily.uvMax = at(jSONArrayOptJSONArray12, i3, 0.0d);
                     if (jSONArrayOptJSONArray13 != null) {
                         daily.precipProbMax = jSONArrayOptJSONArray13.optInt(i3);
                     }
-                    if (jSONArrayOptJSONArray14 != null) {
-                        daily.windMax = jSONArrayOptJSONArray14.optDouble(i3);
-                    }
+                    daily.windMax = at(jSONArrayOptJSONArray14, i3, 0.0d);
                     bundle.days.add(daily);
                 }
             }

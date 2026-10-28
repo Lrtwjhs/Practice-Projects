@@ -50,6 +50,29 @@ public class Prefs {
         } catch (Exception e) {
         }
         boolean changed = false;
+
+        // 定位城不变量：全表最多一个，且恒在首位。
+        // 正常流程不会写坏，但老版本数据、手工改过的 SP、以及「定位城被拖走」都可能破掉它；
+        // 一旦有两个 located，定位回调只更新找到的第一个，另一个会永远停在旧数据上，
+        // 城市页拖动也按「首位是否定位城」判断可拖范围，会错位。
+        // 这里统一收敛：多出来的降级成普通城（不丢用户城市），唯一的挪回首位。
+        int locatedAt = -1;
+        for (int i = 0; i < arrayList.size(); i++) {
+            if (!arrayList.get(i).located) {
+                continue;
+            }
+            if (locatedAt < 0) {
+                locatedAt = i;
+            } else {
+                arrayList.get(i).located = false;
+                changed = true;
+            }
+        }
+        if (locatedAt > 0) {
+            arrayList.add(0, arrayList.remove(locatedAt));
+            changed = true;
+        }
+
         // 定位城与普通城用 located 标识彻底分开，两套规则互不干扰：
         // 普通城最多 9 个，一个都没有时补北京垫底；北京此后就是普通城，可删可拖
         boolean hasNormal = false;

@@ -50,6 +50,11 @@ public class JSONObject {
     }
 
     public JSONObject put(String name, double value) throws JSONException {
+        // 对齐真实 org.json：NaN / 无穷不可序列化，写入即抛。
+        // 替身若静默写 null，会把真机上「缓存写入失败」这类问题藏起来
+        if (Double.isNaN(value) || Double.isInfinite(value)) {
+            throw new JSONException("Forbidden numeric value: " + value);
+        }
         map.put(name, value);
         return this;
     }

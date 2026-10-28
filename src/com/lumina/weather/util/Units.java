@@ -6,7 +6,19 @@ import android.graphics.Color;
 public class Units {
     private static final double[] BEAUFORT = {1.0d, 6.0d, 12.0d, 20.0d, 29.0d, 39.0d, 50.0d, 62.0d, 75.0d, 89.0d, 103.0d, 118.0d};
 
+    /**
+     * 非有限值（NaN / 正负无穷）判定。解析失败的字段在 optDouble 里会落成 NaN，
+     * 而 NaN 与任何数比较都是 false，会一路穿过所有分档落进最后一个兜底分支，
+     * 表现为「湿度缺失 → 报闷热」「紫外线缺失 → 报很强」。分档函数必须先挡掉。
+     */
+    private static boolean unusable(double d) {
+        return Double.isNaN(d) || Double.isInfinite(d);
+    }
+
     public static String windLevel(double d) {
+        if (unusable(d)) {
+            return "--";
+        }
         double[] dArr = BEAUFORT;
         int length = dArr.length;
         int i = 0;
@@ -23,7 +35,9 @@ public class Units {
     }
 
     public static String aqiText(double d) {
-        if (d < 0.0d) {
+        // 0 以下即「无数据」（api 缺失时上层填 -1）。用取反判 NaN：NaN < 0 恒为 false，
+        // 原先的写法会让 NaN 一路走到末尾，报成最重的「严重污染」
+        if (!(d >= 0.0d)) {
             return "--";
         }
         if (d <= 50.0d) {
@@ -42,7 +56,7 @@ public class Units {
     }
 
     public static int aqiColor(double d) {
-        if (d < 0.0d) {
+        if (!(d >= 0.0d)) {
             return Color.parseColor("#9E9E9E");
         }
         if (d <= 50.0d) {
@@ -61,6 +75,9 @@ public class Units {
     }
 
     public static String dressIndex(double d) {
+        if (unusable(d)) {
+            return "--";
+        }
         if (d >= 33.0d) {
             return "酷热 · 短衫短裤";
         }
@@ -83,6 +100,9 @@ public class Units {
     }
 
     public static String uvIndex(double d) {
+        if (unusable(d)) {
+            return "--";
+        }
         if (d < 3.0d) {
             return "最弱 · 无需防护";
         }
@@ -97,18 +117,24 @@ public class Units {
 
     public static String carWashIndex(int i, int i2) {
         int iType = WCode.type(i2);
-        if (iType == 5 || iType == 6 || iType == 7 || i > 60) {
+        // 4 = 毛毛雨，同样算降水：原先只挡 5/6/7（雨/雪/雷暴），
+        // 毛毛雨天报「适宜 · 天气良好」是明显错误
+        if (iType == 4 || iType == 5 || iType == 6 || iType == 7 || i > 60) {
             return "不宜 · 有降水";
         }
         return i > 30 ? "较不宜 · 可能降水" : "适宜 · 天气良好";
     }
 
     public static String sportIndex(int i, double d, double d2) {
+        if (unusable(d) || unusable(d2)) {
+            return "--";
+        }
         int iType = WCode.type(i);
         if (iType == 7) {
             return "不宜 · 有雷暴";
         }
-        if (iType == 5 || iType == 6) {
+        // 毛毛雨（4）与雨雪同属降水，原先漏掉会让毛毛雨天建议户外运动
+        if (iType == 4 || iType == 5 || iType == 6) {
             return "室内 · 有降水";
         }
         if (d > 150.0d) {
@@ -132,10 +158,15 @@ public class Units {
     }
 
     public static String comfortIndex(double d, int i) {
+        if (unusable(d)) {
+            return "--";
+        }
         if (d >= 28.0d && i > 70) {
             return "闷热 · 注意防暑";
         }
-        if (d >= 24.0d && d <= 27.0d && i >= 40 && i <= 70) {
+        // 上界必须与下面的 28 度档严丝合缝：原先写 d <= 27，27 到 28 之间留了整整
+        // 一度的缝，27.4、27.6 这类真实温度（API 给小数）会直接掉进兜底的无修饰「较舒适」
+        if (d >= 24.0d && d < 28.0d && i >= 40 && i <= 70) {
             return "舒适 · 体感宜人";
         }
         if (d >= 18.0d && d < 24.0d) {

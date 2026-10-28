@@ -268,8 +268,12 @@ public class MainActivity extends Activity {
         this.index = iResolveIndex;
         this.userNavigated = true;
         // 添加页现在留在原页、不再切城，返回时 currentKey 可能还空着，
-        // 与本次实际显示的城对齐，别让指针悬空
-        Prefs.get(this).setCurrentKey(this.cities.get(iResolveIndex).key());
+        // 与本次实际显示的城对齐，别让指针悬空。
+        // 索引与键必须一起写：只写键的话，等这个城日后被删掉，
+        // resolveIndex 回落到的 currentIndex 还是上一次的旧值，会落到别的城市上
+        Prefs prefs = Prefs.get(this);
+        prefs.setCurrentIndex(iResolveIndex);
+        prefs.setCurrentKey(this.cities.get(iResolveIndex).key());
         showCity();
     }
 

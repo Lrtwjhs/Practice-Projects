@@ -27,7 +27,9 @@ public final class Lunar {
         int i5 = 1;
         long jDayOffset = dayOffset(i, i2, i3);
         if (jDayOffset < 0) {
-            return "";
+            // 1900-01-31 之前：表外。返回占位而不是空串——日期行是「… 星期三 · 农历X」，
+            // 空串会让末尾悬着一个「 · 」
+            return "农历--";
         }
         int i6 = 0;
         while (i6 < INFO.length) {
@@ -39,7 +41,7 @@ public final class Lunar {
             i6++;
         }
         if (i6 >= INFO.length) {
-            return "";
+            return "农历--";
         }
         int i7 = INFO[i6];
         int i8 = i7 % 16;

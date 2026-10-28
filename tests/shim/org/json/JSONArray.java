@@ -40,7 +40,11 @@ public class JSONArray {
         return this;
     }
 
-    public JSONArray put(double value) {
+    public JSONArray put(double value) throws org.json.JSONException {
+        // 同 JSONObject：真实 org.json 对 NaN / 无穷抛 JSONException
+        if (Double.isNaN(value) || Double.isInfinite(value)) {
+            throw new org.json.JSONException("Forbidden numeric value: " + value);
+        }
         list.add(value);
         return this;
     }

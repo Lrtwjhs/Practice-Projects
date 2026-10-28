@@ -74,32 +74,53 @@ public class Models {
 
         public static City fromJson(JSONObject jSONObject) {
             City city = new City();
-            city.name = jSONObject.optString("name");
-            city.admin = jSONObject.optString("admin");
-            city.country = jSONObject.optString("country");
-            city.detail = jSONObject.optString("detail");
-            city.lat = jSONObject.optDouble("lat");
-            city.lon = jSONObject.optDouble("lon");
+            // 反查源返回的字符串常带首尾空格（"中国 "），不裁掉会让 subtitle 拼出
+            // 「北京市 · 中国 」并让同名比较失效（省与国家判断靠 equals）
+            city.name = trim(jSONObject.optString("name"));
+            city.admin = trim(jSONObject.optString("admin"));
+            city.country = trim(jSONObject.optString("country"));
+            city.detail = trim(jSONObject.optString("detail"));
+            // 必须给默认值：optDouble 无默认时缺字段返回 NaN，而 NaN 会让 key() 拼出
+            // 「NaN_NaN」这种恒定字符串，两个都没坐标的老缓存会撞成同一个 key，
+            // currentKey 与 cache_<key> 互相串
+            city.lat = jSONObject.optDouble("lat", 0.0d);
+            city.lon = jSONObject.optDouble("lon", 0.0d);
             city.located = jSONObject.optBoolean("located");
             return city;
         }
 
+        /** 裁掉首尾空白；null 归空串 */
+        private static String trim(String str) {
+            return str == null ? "" : str.trim();
+        }
+
         public String subtitle() {
+            // 在这里统一裁空白，而不是只在 fromJson 里裁：
+            // 反查源、搜索结果、老缓存三条路都能构造 City，只要有一条带首尾空格，
+            // 「省 == 国家」的 equals 判断就会失效，拼出「中国 · 中国 」
+            String sName = trim(this.name);
+            String sAdmin = trim(this.admin);
+            String sCountry = trim(this.country);
             String str = "";
-            if (this.admin != null && !this.admin.isEmpty() && !this.admin.equals(this.name)) {
-                str = "" + this.admin;
+            if (!sAdmin.isEmpty() && !sAdmin.equals(sName)) {
+                str = "" + sAdmin;
             }
-            if (this.country != null && !this.country.isEmpty() && !this.country.equals(this.name)) {
+            if (!sCountry.isEmpty() && !sCountry.equals(sName) && !sCountry.equals(sAdmin)) {
+                // 省与国家同名时不重复：反查只返回「中国」一级时 admin 与 country 都是中国，
+                // 原样拼出来是「中国 · 中国」
                 if (!str.isEmpty()) {
                     str = str + " · ";
                 }
-                return str + this.country;
+                return str + sCountry;
             }
             return str;
         }
 
         public String key() {
-            return String.format(Locale.US, "%.4f_%.4f", Double.valueOf(this.lat), Double.valueOf(this.lon));
+            // 兜底成 0：坐标缺失或异常时 key 必须仍然稳定，不能拼出 NaN/Infinity
+            double d = (Double.isNaN(this.lat) || Double.isInfinite(this.lat)) ? 0.0d : this.lat;
+            double d2 = (Double.isNaN(this.lon) || Double.isInfinite(this.lon)) ? 0.0d : this.lon;
+            return String.format(Locale.US, "%.4f_%.4f", Double.valueOf(d), Double.valueOf(d2));
         }
     }
 
@@ -175,12 +196,14 @@ public class Models {
             bundle.fetchTime = jSONObject.optLong("fetchTime");
             JSONObject jSONObjectOptJSONObject = jSONObject.optJSONObject("current");
             if (jSONObjectOptJSONObject != null) {
-                bundle.current.temp = jSONObjectOptJSONObject.optDouble("temp");
-                bundle.current.feelsLike = jSONObjectOptJSONObject.optDouble("feelsLike");
-                bundle.current.pressure = jSONObjectOptJSONObject.optDouble("pressure");
-                bundle.current.cloudCover = jSONObjectOptJSONObject.optDouble("cloudCover");
-                bundle.current.visibility = jSONObjectOptJSONObject.optDouble("visibility");
-                bundle.current.windSpeed = jSONObjectOptJSONObject.optDouble("windSpeed");
+                // 同理给 0 兜底：缺字段时 NaN 会一路传到 Math.round() 变成「NaN°」，
+                // 也会让下游分档函数全落进兜底分支
+                bundle.current.temp = jSONObjectOptJSONObject.optDouble("temp", 0.0d);
+                bundle.current.feelsLike = jSONObjectOptJSONObject.optDouble("feelsLike", 0.0d);
+                bundle.current.pressure = jSONObjectOptJSONObject.optDouble("pressure", 0.0d);
+                bundle.current.cloudCover = jSONObjectOptJSONObject.optDouble("cloudCover", 0.0d);
+                bundle.current.visibility = jSONObjectOptJSONObject.optDouble("visibility", 0.0d);
+                bundle.current.windSpeed = jSONObjectOptJSONObject.optDouble("windSpeed", 0.0d);
                 bundle.current.humidity = jSONObjectOptJSONObject.optInt("humidity");
                 bundle.current.windDir = jSONObjectOptJSONObject.optInt("windDir");
                 bundle.current.weatherCode = jSONObjectOptJSONObject.optInt("weatherCode");
@@ -191,9 +214,15 @@ public class Models {
             if (jSONArrayOptJSONArray != null) {
                 for (int i = 0; i < jSONArrayOptJSONArray.length(); i++) {
                     JSONObject jSONObjectOptJSONObject2 = jSONArrayOptJSONArray.optJSONObject(i);
+                    if (jSONObjectOptJSONObject2 == null) {
+                        // 数组里混进 null / 数字 / 嵌套数组：跳过该项即可。
+                        // 原先直接取字段会 NPE，被 loadWeatherCache 的 catch 吞掉后
+                        // 整包缓存作废，表现为每次进来都白屏转圈重新拉
+                        continue;
+                    }
                     Hourly hourly = new Hourly();
                     hourly.time = jSONObjectOptJSONObject2.optString("time");
-                    hourly.temp = jSONObjectOptJSONObject2.optDouble("temp");
+                    hourly.temp = jSONObjectOptJSONObject2.optDouble("temp", 0.0d);
                     hourly.code = jSONObjectOptJSONObject2.optInt("code");
                     hourly.precipProb = jSONObjectOptJSONObject2.optInt("pp");
                     bundle.hours.add(hourly);
@@ -203,16 +232,19 @@ public class Models {
             if (jSONArrayOptJSONArray2 != null) {
                 for (int i2 = 0; i2 < jSONArrayOptJSONArray2.length(); i2++) {
                     JSONObject jSONObjectOptJSONObject3 = jSONArrayOptJSONArray2.optJSONObject(i2);
+                    if (jSONObjectOptJSONObject3 == null) {
+                        continue;
+                    }
                     Daily daily = new Daily();
                     daily.date = jSONObjectOptJSONObject3.optString("date");
                     daily.code = jSONObjectOptJSONObject3.optInt("code");
-                    daily.tMax = jSONObjectOptJSONObject3.optDouble("tMax");
-                    daily.tMin = jSONObjectOptJSONObject3.optDouble("tMin");
+                    daily.tMax = jSONObjectOptJSONObject3.optDouble("tMax", 0.0d);
+                    daily.tMin = jSONObjectOptJSONObject3.optDouble("tMin", 0.0d);
                     daily.sunrise = jSONObjectOptJSONObject3.optString("sunrise");
                     daily.sunset = jSONObjectOptJSONObject3.optString("sunset");
-                    daily.uvMax = jSONObjectOptJSONObject3.optDouble("uvMax");
+                    daily.uvMax = jSONObjectOptJSONObject3.optDouble("uvMax", 0.0d);
                     daily.precipProbMax = jSONObjectOptJSONObject3.optInt("ppm");
-                    daily.windMax = jSONObjectOptJSONObject3.optDouble("windMax");
+                    daily.windMax = jSONObjectOptJSONObject3.optDouble("windMax", 0.0d);
                     bundle.days.add(daily);
                 }
             }

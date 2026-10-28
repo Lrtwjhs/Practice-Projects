@@ -224,12 +224,19 @@ public class Unit100Test {
         eq("负风速不外溢为负级", "0级", Units.windLevel(-5));
         check("风力 0~300 全段结果都形如「n级」", allWindLevelsFormatted());
 
-        // 边界值精度：BEAUFORT 存的是「各级上界 +1」，用 >= 比较会让正好等于上界的风速提前进一级。
-        // 蒲福标准：39 km/h 属 5 级（6 级从 40 起）、50 km/h 属 6 级（7 级从 51 起）。
-        warn("39 km/h 应为 5 级（表按「上界+1」且用 >=，会提前进 6 级）",
-                "5级".equals(Units.windLevel(39)));
-        warn("50 km/h 应为 6 级（同上，会提前进 7 级）",
-                "6级".equals(Units.windLevel(50)));
+        // 逐级边界：BEAUFORT 存的是「每一级的起始风速」，用 >= 计数本身是对的，
+        // 关键是每个下界必须正好落在该级、下界之下 0.1 必须还在上一级
+        double[] lower = {1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118};
+        boolean boundaryOk = true;
+        for (int k = 0; k < lower.length; k++) {
+            String at = Units.windLevel(lower[k]);
+            String below = Units.windLevel(lower[k] - 0.1d);
+            if (!at.equals((k + 1) + "级") || !below.equals(k + "级")) {
+                boundaryOk = false;
+                System.out.println("   [boundary] " + lower[k] + " -> " + at + " / -0.1 -> " + below);
+            }
+        }
+        check("12 个蒲福下界点均与级数一一对应", boundaryOk);
     }
 
     static boolean allWindLevelsFormatted() {
@@ -391,8 +398,8 @@ public class Unit100Test {
         eq("1900-01-31 基准日 = 正月初一", "农历正月初一", Lunar.text(1900, 1, 31));
         eq("2025-07-25 闰六月初一（2025 闰六月）", "农历闰六月初一", Lunar.text(2025, 7, 25));
         eq("2026-10-28 为九月十九", "农历九月十九", Lunar.text(2026, 10, 28));
-        eq("1899-12-31 超出表范围返回空串", "", Lunar.text(1899, 12, 31));
-        eq("2100-06-01 超出表范围返回空串", "", Lunar.text(2100, 6, 1));
+        eq("1899-12-31 超出表范围返回占位", "农历--", Lunar.text(1899, 12, 31));
+        eq("2100-06-01 超出表范围返回占位", "农历--", Lunar.text(2100, 6, 1));
 
         // 表覆盖 1900~2099，边界两年必须都能算出来
         check("1900-01-31 有结果", !Lunar.text(1900, 1, 31).isEmpty());

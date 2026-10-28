@@ -25,6 +25,7 @@ import android.widget.Toast;
 import com.lumina.weather.api.WeatherApi;
 import com.lumina.weather.model.Models;
 import com.lumina.weather.store.Prefs;
+import com.lumina.weather.util.CityDB;
 import com.lumina.weather.util.Locator;
 import com.lumina.weather.util.ShiftMath;
 import com.lumina.weather.util.Tips;
@@ -667,6 +668,12 @@ public class CityActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void doSearch(final String str) {
+        // 本地库（地级市/直辖市）先命中就即时返回，纯内存无需线程；搜不到再异步走网络兜底
+        final ArrayList<Models.City> local = CityDB.search(str);
+        if (!local.isEmpty()) {
+            showSearch(local);
+            return;
+        }
         new Thread(new Runnable() { // from class: com.lumina.weather.CityActivity.6
             @Override // java.lang.Runnable
             public void run() {

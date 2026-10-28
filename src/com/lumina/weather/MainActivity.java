@@ -272,6 +272,10 @@ public class MainActivity extends Activity {
             // 定位状态、停掉旧 Locator，再重新发起一次。
             this.index = 0;
             showCity();
+            // 回到空态即视为「未主动切城」：否则上一轮 userNavigated 还停在 true，
+            // 重新定位成功后 applyLocated 会走「静默保位」分支只改城名不调 showCity，
+            // 天气数据永远不渲染（要手动滑/刷新才出）
+            this.userNavigated = false;
             if (this.locateBusy) {
                 endLocateUi();
             }

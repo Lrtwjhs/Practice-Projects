@@ -39,7 +39,7 @@ if ($LASTEXITCODE -ne 0) { Write-Host "测试编译失败" -ForegroundColor Red;
 
 Write-Host "== 执行 ==" -ForegroundColor Cyan
 $failed = 0
-foreach ($t in @("CityDBTest","CityFlowTest","MainActivityFlowTest","CityRuleTest","DragShiftTest","IndexShiftTest","StressTest","DeepCoverTest","UnitsTest","WindDirTest","UpgradeTest","Unit200Test","Unit300Test","Unit400Test")) {
+foreach ($t in @("CityDBTest","CityFlowTest","MainActivityFlowTest","CityStateMachineTest","CityRuleTest","DragShiftTest","IndexShiftTest","StressTest","DeepCoverTest","UnitsTest","WindDirTest","UpgradeTest","Unit200Test","Unit300Test","Unit400Test")) {
     $result = & $java -classpath "$out;$src;$jar" $t 2>&1
     $line = ($result | Select-Object -Last 1)
     if ($line -match "PASS") {

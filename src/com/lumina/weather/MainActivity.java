@@ -112,8 +112,14 @@ public class MainActivity extends Activity {
     private Runnable locateTextDelay;
     /** 顶栏「定位中…」的最小驻留门槛：短于此不显示，长于此才值得让用户看见 */
     private static final long LOCATE_TEXT_DELAY_MS = 120L;
-    /** 上一条提示条：新提示直接顶掉旧提示，避免「已定位到 XX」排在「定位中…」后面等两秒 */
+    /** 上一条提示条与它的性质：只有「过程性」提示允许被下一条顶掉 */
     private Toast lastToast;
+    /** true 表示上一条弹的是过程性提示（定位中…），可随时被顶掉；错误与结果提示为 false，宁可排队也不丢 */
+    private boolean lastToastIsProcess = false;
+    /** 压住「已定位到 XX」的一拍：等城名轻点放大收完再说话，三个变化不在同一帧挤成一团 */
+    private Runnable locateBeat;
+    /** 与 pulseCityName 的 120ms 放大 + 180ms 回弹对齐，改一处必须改另一处，Unit400 有断言盯着 */
+    private static final long LOCATE_BEAT_MS = 300L;
     /* 用户在本会话内手动切过/选过/添加过城市：定位结果不再抢走当前页 */
     private boolean userNavigated = false;
     /* 主页滚动容器。每次回到可见都拉回顶部，上次停留的滚动位置不该带进下一次 */
@@ -322,6 +328,8 @@ public class MainActivity extends Activity {
             this.headerTintAnim.cancel();
         }
         this.ui.removeCallbacks(this.ticker);
+        // 待弹的成功提示跟着页面一起作废，别在已销毁的页面里弹提示条
+        this.ui.removeCallbacks(this.locateBeat);
         super.onDestroy();
     }
 
@@ -585,6 +593,8 @@ public class MainActivity extends Activity {
     /**
      * 定位成功的提示条：与城市页同一句「已定位到 xx」，两页共用 {@link Tips} 里的文案，不自造新句子。
      * 顶栏城市名同时落回真实城名——「已定位到」只走提示条，不占城市名位置。
+     * 提示条延后一拍（LOCATE_BEAT_MS）再弹：城名先变、轻点放大收个子，然后才说话。
+     * 三个变化挤在同一帧会显得"炸"，隔开一拍才有先后；这一拍是设计出来的，不是系统队列凑的。
      */
     private void notifyLocated(Models.City city) {
         if (city == null) {
@@ -594,7 +604,15 @@ public class MainActivity extends Activity {
         if (name == null || name.isEmpty()) {
             return;
         }
-        this.toast(Tips.LOCATED + name);
+        final String text = Tips.LOCATED + name;
+        this.ui.removeCallbacks(this.locateBeat);
+        this.locateBeat = new Runnable() {
+            @Override
+            public void run() {
+                MainActivity.this.toast(text);
+            }
+        };
+        this.ui.postDelayed(this.locateBeat, LOCATE_BEAT_MS);
     }
 
     /**
@@ -684,6 +702,8 @@ public class MainActivity extends Activity {
                 }
             });
         }
+        // 上一轮还没弹出来的成功提示先撤掉，否则连点两次定位会弹出上一次的结果
+        this.ui.removeCallbacks(this.locateBeat);
         // 点下定位先给反馈：顶栏直接写「定位中…」，之后由 onProgress 持续刷新，
         // 图标同时呼吸脉动。反查地名在网络不顺时要等几秒，只有转圈和脉动太隐蔽
         this.locateNameBefore = this.tvCity.getText().toString();
@@ -692,7 +712,7 @@ public class MainActivity extends Activity {
         beginSpin();
         startBreathe();
         // 提示条复用城市页那句，不再另造文案；三处（呼吸、城名位、提示条）同时给信号
-        this.toast(Tips.LOCATING);
+        this.toastProcess(Tips.LOCATING);
         this.locator.start();
     }
 
@@ -1320,12 +1340,28 @@ public class MainActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void toast(String str) {
-        // 弹新的之前先撤掉旧的。Toast 是系统级队列，上一条 LENGTH_SHORT 会占屏 2 秒，
-        // 不撤的话「已定位到 XX」要排队等「定位中…」走完才出现，提示条永远落后于城名
-        if (this.lastToast != null) {
+        showToast(str, false);
+    }
+
+    /**
+     * 过程性提示（目前只有「定位中…」）：它只是"正在进行"的临时状态，随时可以被下一条顶掉，
+     * 否则 LENGTH_SHORT 占屏 2 秒，「已定位到 XX」只能排在后面，提示条永远落后于城名。
+     */
+    private void toastProcess(String str) {
+        showToast(str, true);
+    }
+
+    /**
+     * 只有「过程性提示」允许被取消，错误与结果提示永远不撤——宁可排队最多 2 秒，也不让
+     * 「未授予定位权限」「网络异常」这类话被后一条盖掉。定位成功的提示条延后一拍才弹，
+     * 若这期间来了网络错误，无条件 cancel 会把错误直接吞掉，这条规则正是为它设的。
+     */
+    private void showToast(String str, boolean process) {
+        if (this.lastToast != null && this.lastToastIsProcess) {
             this.lastToast.cancel();
         }
         this.lastToast = Toast.makeText(this, str, Toast.LENGTH_SHORT);
+        this.lastToastIsProcess = process;
         this.lastToast.show();
     }
 }

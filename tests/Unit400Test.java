@@ -34,6 +34,7 @@ public class Unit400Test {
         g3_accuracy();
         g4_sources();
         g5_scannerSelfCheck();
+        g6_tips();
 
         long ms = System.currentTimeMillis() - t0;
         System.out.println();
@@ -223,6 +224,122 @@ public class Unit400Test {
                         main.contains("定位中") && count(stripComments(main), "\"定位中") == 0);
             }
         }
+    }
+
+    /* ================= G6 提示条顶替与节拍 ================= */
+
+    /**
+     * 提示条有两条跑不出报错、只能靠源码扫描盯的规则：
+     *  1) 只有「过程性提示」（定位中…）允许被顶掉，错误与结果提示宁可排队也不丢——否则
+     *     延后弹出的「已定位到 XX」会直接吞掉刚到的「网络异常」。
+     *  2) 成功提示的节拍 LOCATE_BEAT_MS 必须等于城名放大动画总时长：120ms 放大 + 180ms 回弹。
+     *     改动画忘了改节拍，提示条就会卡在半程，节拍变成随机值。
+     */
+    static void g6_tips() {
+        System.out.println("[G6] 提示条顶替与节拍");
+        File root = projectRoot();
+        if (root == null) {
+            System.out.println("  [SKIP] 未定位到项目根，跳过源码扫描");
+            return;
+        }
+        String raw = readCode(root, "src/com/lumina/weather/MainActivity.java");
+        if (raw == null) {
+            check("主页源码可读", false);
+            return;
+        }
+        String main = stripComments(raw);
+
+        // —— 规则 1：cancel 必须受「上一条是过程性提示」守卫 ——
+        int showToast = main.indexOf("private void showToast(");
+        check("showToast 存在", showToast >= 0);
+        if (showToast >= 0) {
+            int end = main.indexOf("\n    }", showToast);
+            String body = end > showToast ? main.substring(showToast, end) : main.substring(showToast);
+            int guard = body.indexOf("lastToastIsProcess");
+            int cancel = body.indexOf(".cancel()");
+            check("showToast 里 cancel 受守卫（条件在 cancel 之前）",
+                    guard >= 0 && cancel >= 0 && guard < cancel);
+            check("showToast 只有一处 cancel", count(body, ".cancel()") == 1);
+        }
+        eq("全文件只有一处 toast cancel", 1, count(main, "this.lastToast.cancel()"));
+        check("过程性入口 toastProcess 存在", count(main, "private void toastProcess(") == 1);
+
+        // 「定位中…」必须走过程性入口：它本来就是要被顶掉的那条
+        check("「定位中」走 toastProcess", count(main, "toastProcess(Tips.LOCATING)") == 1);
+        eq("「定位中」不再走普通 toast", 0, count(main, "toast(Tips.LOCATING)"));
+
+        // 错误与结果提示不许走 toastProcess，否则会被后一条盖掉
+        eq("网络异常不走 toastProcess", 0, count(main, "toastProcess(\"网络异常"));
+        eq("定位失败不走 toastProcess", 0, count(main, "toastProcess(str)"));
+
+        // —— 规则 2：节拍与放大动画总时长一致 ——
+        int beatDef = main.indexOf("LOCATE_BEAT_MS =");
+        check("LOCATE_BEAT_MS 常量存在", beatDef >= 0);
+        long beat = -1L;
+        if (beatDef >= 0) {
+            int eol = main.indexOf(";", beatDef);
+            String line = main.substring(beatDef, eol > beatDef ? eol : beatDef + 40);
+            beat = firstLong(line);
+        }
+        check("LOCATE_BEAT_MS 可解析出数值", beat > 0);
+
+        int pulseAt = main.indexOf("private void pulseCityName(");
+        check("pulseCityName 存在", pulseAt >= 0);
+        long pulseTotal = -1L;
+        if (pulseAt >= 0) {
+            int next = main.indexOf("private void restoreCityName(", pulseAt);
+            String pulseBody = next > pulseAt ? main.substring(pulseAt, next) : main.substring(pulseAt);
+            List<Long> durations = allLongsAfter(pulseBody, "setDuration(");
+            check("城名放大有两段时长（放大 + 回弹）", durations.size() >= 2);
+            if (durations.size() >= 2) {
+                pulseTotal = durations.get(0) + durations.get(1);
+            }
+        }
+        if (beat > 0 && pulseTotal > 0) {
+            eq("节拍 = 放大两段之和（" + beat + "ms 对应 " + pulseTotal + "ms）", beat, pulseTotal);
+        }
+
+        // 节拍必须真的被用上：只声明不 postDelayed 等于没生效
+        check("成功提示按节拍延后", count(main, "postDelayed(this.locateBeat, LOCATE_BEAT_MS)") == 1);
+        check("新一次定位会撤掉待弹的成功提示", count(main, "removeCallbacks(this.locateBeat)") >= 2);
+    }
+
+    /* ================= 工具 ================= */
+
+    /** 取第一个数字（跳过十六进制与小数，这里只需要整数常量） */
+    static long firstLong(String s) {
+        int i = 0;
+        while (i < s.length() && !Character.isDigit(s.charAt(i))) i++;
+        int j = i;
+        while (j < s.length() && Character.isDigit(s.charAt(j))) j++;
+        if (j == i) return -1L;
+        try {
+            return Long.parseLong(s.substring(i, j));
+        } catch (NumberFormatException e) {
+            return -1L;
+        }
+    }
+
+    /** 依次取出 marker 之后紧跟的数字，例如 setDuration(\n 120L) 里取 120 */
+    static List<Long> allLongsAfter(String s, String marker) {
+        List<Long> out = new ArrayList<>();
+        int i = 0;
+        while (i < s.length()) {
+            int at = marker.isEmpty() ? i : s.indexOf(marker, i);
+            if (at < 0) break;
+            int p = at + marker.length();
+            while (p < s.length() && (s.charAt(p) == ' ' || s.charAt(p) == '\n')) p++;
+            int q = p;
+            while (q < s.length() && Character.isDigit(s.charAt(q))) q++;
+            if (q > p) {
+                try {
+                    out.add(Long.parseLong(s.substring(p, q)));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            i = Math.max(q, at + 1);
+        }
+        return out;
     }
 
     /* ================= 工具 ================= */

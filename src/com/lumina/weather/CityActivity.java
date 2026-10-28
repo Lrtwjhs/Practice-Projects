@@ -25,6 +25,7 @@ import com.lumina.weather.api.WeatherApi;
 import com.lumina.weather.model.Models;
 import com.lumina.weather.store.Prefs;
 import com.lumina.weather.util.Locator;
+import com.lumina.weather.util.ShiftMath;
 import com.lumina.weather.util.Tips;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -338,7 +339,7 @@ public class CityActivity extends Activity {
         }
         this.dragTarget = i;
         // 其余行实时让位：被拖行让开的位置由它们平移补上（纯 translation，不重建）
-        applyShift(this.dragIndex, i);
+        applyShift(this.dragIndex, i, f);
     }
 
     /**
@@ -393,30 +394,45 @@ public class CityActivity extends Activity {
         }
     };
 
-    /** 其余行实时让位：被拖行从 from 挪到 to，中间的行整体平移一格让出空位 */
-    private void applyShift(int from, int to) {
-        int lo = Math.min(from, to);
-        int hi = Math.max(from, to);
+    /**
+     * 其余行实时让位：被拖行从 from 挪到 to，中间的行平移一格让出空位。
+     *
+     * 跟随式（2026-10-28 改）：位移按「被拖行越过了本行多少」实时插值，不再每行跑一段
+     * 固定 120ms 的动画。原先的写法是越界一过阈值就直接 animate 到满格，配
+     * DecelerateInterpolator(1.6f)——前 30% 时间走完 70% 距离再长时间不动，观感是
+     * "猛地窜一格然后急刹"；而且每行都固定 120ms，手指慢慢挪过阈值时行也是 120ms 冲过去，
+     * 速度对不上，于是主角跟手、配角生硬。
+     *
+     * 现在每一行有自己的进度：第 k 行（离 from 第 order 格）在手指越过 (order-1) 格后开始让位，
+     * 越到 order 格时刚好满格。手指停让位也停，往回带就跟着回。
+     * 判定仍读 {@link #shiftTargets} 里记录的**满格**目标（决策后的布局），不读实际位移——
+     * 否则让位量变小会让行中心后移，反过来更难触发下一格，形成越拖越滞的死锁。
+     */
+    private void applyShift(int from, int to, float dy) {
+        int dir = to > from ? 1 : -1;
+        float ady = Math.abs(dy);
+        float step = Math.max(1.0f, this.rowStep);
         for (int k = 0; k < this.cityList.getChildCount(); k++) {
             View row = this.cityList.getChildAt(k);
             if (row == null || row == this.dragView) {
                 continue;
             }
-            float ty = 0.0f;
-            if (to > from && k > from && k <= hi) {
-                ty = -this.rowStep;          // 往下拖：中间行上移让位
-            } else if (to < from && k >= lo && k < from) {
-                ty = this.rowStep;           // 往上拖：中间行下移让位
-            }
+            boolean inRange = to > from ? (k > from && k <= to) : (k >= to && k < from);
             if (this.shiftTargets != null && k < this.shiftTargets.length) {
-                if (this.shiftTargets[k] == ty) {
-                    // 目标没变：让正在跑的动画跑完，不要每个 move 事件都重启一次
-                    continue;
-                }
-                this.shiftTargets[k] = ty;
+                this.shiftTargets[k] = inRange ? -dir * step : 0.0f;
             }
-            row.animate().translationY(ty).setDuration(120L)
-                    .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+            if (inRange) {
+                int order = Math.abs(k - from);
+                float p = ShiftMath.shiftProgress(ady, order, step);
+                // 有回升动画在跑就先掐掉，否则 setTranslationY 会被属性动画覆盖回去
+                row.animate().cancel();
+                row.setTranslationY(-dir * step * p);
+            } else if (row.getTranslationY() != 0.0f) {
+                // 手指拖回原区间：这行要退回原位。剩下的距离通常不足半格，用短动画收，
+                // 直接归零会在手指回退时看到一下硬跳
+                row.animate().translationY(0.0f).setDuration(100L)
+                        .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+            }
         }
     }
 
@@ -485,23 +501,28 @@ public class CityActivity extends Activity {
         int from = this.dragIndex;
         int to = this.dragTarget;
         boolean moved = to >= 0 && from >= 0 && to != from && from < this.cities.size();
-        // 让位中的行直接落到各自目标位（动画可能还在半路），落位期间不再二次移动
+        final float finalTy = moved ? (to - from) * this.rowStep : 0.0f;
+        final boolean zMoved = moved;
+        // 落位时长跟着距离走：一格 90~130ms 就够，跨多格才拉长。
+        // 原先固定 160ms，短距离也慢悠悠，松手那一刻明显感觉"沉"
+        long dropMs = Math.max(90L, Math.min(170L, Math.round(Math.abs(finalTy) * 0.85f)));
+        // 让位中的行补齐到满格。跟随式下它们可能只走到六成，这里用与被拖行相同的时长收尾，
+        // 两边同时到位；若像原先那样直接 setTranslationY 瞬移，松手瞬间会看到让位行跳一下
         float[] targets = this.shiftTargets;
         for (int k = 0; k < this.cityList.getChildCount(); k++) {
             View row = this.cityList.getChildAt(k);
             if (row == null || row == viewOld) {
                 continue;
             }
+            float want = targets != null && k < targets.length ? targets[k] : 0.0f;
             row.animate().cancel();
-            row.setTranslationY(targets != null && k < targets.length ? targets[k] : 0.0f);
+            if (row.getTranslationY() != want) {
+                row.animate().translationY(want).setDuration(dropMs)
+                        .setInterpolator(new DecelerateInterpolator(1.4f)).start();
+            }
         }
         this.dragging = false;
         this.dropping = true;
-        final float finalTy = moved ? (to - from) * this.rowStep : 0.0f;
-        final boolean zMoved = moved;
-        // 落位时长跟着距离走：一格 90~130ms 就够，跨多格才拉长。
-        // 原先固定 160ms，短距离也慢悠悠，松手那一刻明显感觉"沉"
-        long dropMs = Math.max(90L, Math.min(170L, Math.round(Math.abs(finalTy) * 0.85f)));
         // 被拖行滑到目标格位并恢复原尺寸，动画收尾时才真正重排数据
         viewOld.animate().translationY(finalTy).scaleX(1.0f).scaleY(1.0f).alpha(1.0f)
                 .setDuration(dropMs).setInterpolator(new DecelerateInterpolator(1.4f))

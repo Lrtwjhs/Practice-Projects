@@ -1,6 +1,11 @@
+import com.lumina.weather.util.ShiftMath;
 import java.util.*;
 
-/** 验证松手落位的数据 remove+insert：位移只发生在受影响区间 [min,max] 内，区间外不动 */
+/**
+ * 验证拖动排序的两段：
+ *  1) 松手落位的数据 remove+insert：位移只发生在受影响区间 [min,max] 内，区间外不动
+ *  2) 跟随式让位的进度公式 ShiftMath.shiftProgress：手指走到哪，上下城市就让到哪
+ */
 public class DragShiftTest {
     static final int ROW = 90;
     static int fail = 0;
@@ -29,11 +34,91 @@ public class DragShiftTest {
         }
     }
 
+    /* ================= 让位进度公式 ================= */
+
+    static void check(String desc, boolean ok) {
+        if (!ok) {
+            System.out.println("  FAIL " + desc);
+            fail++;
+        }
+    }
+
+    static void near(String desc, float want, float got) {
+        check(desc + "（期望 " + want + "，实际 " + got + "）", Math.abs(want - got) < 1e-4f);
+    }
+
+    static void progress() {
+        float step = 90f;
+
+        // 第 1 格：从 0 起就跟着手指走，一格满
+        near("ady=0  order=1", 0f, ShiftMath.shiftProgress(0f, 1, step));
+        near("ady=45 order=1", 0.5f, ShiftMath.shiftProgress(45f, 1, step));
+        near("ady=90 order=1 满格", 1f, ShiftMath.shiftProgress(90f, 1, step));
+        near("ady=200 order=1 封顶", 1f, ShiftMath.shiftProgress(200f, 1, step));
+
+        // 第 2 格：必须等第 1 格走完才起步，否则跨格时两行叠在一起
+        near("ady=90  order=2 未起步", 0f, ShiftMath.shiftProgress(90f, 2, step));
+        near("ady=135 order=2 半格", 0.5f, ShiftMath.shiftProgress(135f, 2, step));
+        near("ady=180 order=2 满格", 1f, ShiftMath.shiftProgress(180f, 2, step));
+
+        // 第 3 格
+        near("ady=180 order=3 未起步", 0f, ShiftMath.shiftProgress(180f, 3, step));
+        near("ady=225 order=3 半格", 0.5f, ShiftMath.shiftProgress(225f, 3, step));
+        near("ady=270 order=3 满格", 1f, ShiftMath.shiftProgress(270f, 3, step));
+
+        // 边界：不崩、不返回负数、不越界
+        check("rowStep=0 返回 0", ShiftMath.shiftProgress(50f, 1, 0f) == 0f);
+        check("rowStep 负数返回 0", ShiftMath.shiftProgress(50f, 1, -90f) == 0f);
+        check("order=0 返回 0", ShiftMath.shiftProgress(50f, 0, step) == 0f);
+        check("order 负数返回 0", ShiftMath.shiftProgress(50f, -2, step) == 0f);
+        check("dy 为负返回 0", ShiftMath.shiftProgress(-30f, 1, step) == 0f);
+
+        // 单调不降：手指一直往下拖，进度不能回退
+        boolean mono = true;
+        float prev = -1f;
+        for (int d = 0; d <= 300; d += 3) {
+            float p = ShiftMath.shiftProgress(d, 2, step);
+            if (p < prev - 1e-6f) mono = false;
+            prev = p;
+        }
+        check("order=2 进度随位移单调不降", mono);
+
+        // 相邻行不能同时满格：同一位移下，靠后的行进度必不高于靠前的
+        boolean layered = true;
+        for (int d = 0; d <= 300; d += 5) {
+            float p1 = ShiftMath.shiftProgress(d, 1, step);
+            float p2 = ShiftMath.shiftProgress(d, 2, step);
+            float p3 = ShiftMath.shiftProgress(d, 3, step);
+            if (!(p1 >= p2 - 1e-6f && p2 >= p3 - 1e-6f)) layered = false;
+        }
+        check("同一位移下靠后的行不会抢在靠前的行前面", layered);
+
+        // 满格之后位移继续增长，进度保持 1（不能溢出成 2 格）
+        boolean capped = true;
+        for (int d = 90; d <= 900; d += 90) {
+            if (ShiftMath.shiftProgress(d, 1, step) != 1f) capped = false;
+        }
+        check("order=1 越过一格后恒为满格", capped);
+
+        // 不同行距（rowStep 随屏幕密度变）下公式仍成立
+        boolean anyStep = true;
+        float[] steps = new float[]{60f, 72f, 90f, 108f, 144f};
+        for (float st : steps) {
+            if (Math.abs(ShiftMath.shiftProgress(st, 1, st) - 1f) > 1e-4f) anyStep = false;
+            if (Math.abs(ShiftMath.shiftProgress(st / 2f, 1, st) - 0.5f) > 1e-4f) anyStep = false;
+            if (ShiftMath.shiftProgress(st, 2, st) != 0f) anyStep = false;
+        }
+        check("行距 60~144px 下公式一致", anyStep);
+    }
+
     public static void main(String[] a) {
         for (int n = 3; n <= 6; n++)
             for (int from = 1; from < n; from++)
                 for (int to = 1; to < n; to++)
                     if (from != to) simulate(n, from, to);
-        System.out.println(fail == 0 ? "落位 remove+insert ALL PASS（位移都在区间内）" : "FAILED " + fail);
+        progress();
+        System.out.println(fail == 0
+                ? "落位 remove+insert + 让位进度 ALL PASS（位移都在区间内，进度逐行递进）"
+                : "FAILED " + fail);
     }
 }

@@ -537,7 +537,7 @@ public class MainActivity extends Activity {
             return;
         }
         String text = Tips.LOCATING;
-        if (str != null && str.startsWith("定位中") && str.contains("精度")) {
+        if (Tips.isLocating(str) && str.contains(Tips.ACCURACY_MARK)) {
             text = str;
         }
         this.tvCity.animate().cancel();
@@ -589,7 +589,7 @@ public class MainActivity extends Activity {
     /** 定位失败后还原顶部城市名（成功时由 showCity 重新渲染覆盖） */
     private void restoreCityName() {
         String before = this.locateNameBefore;
-        if (before != null && !before.isEmpty() && !before.startsWith("定位中")) {
+        if (before != null && !before.isEmpty() && !Tips.isLocating(before)) {
             this.tvCity.setText(before);
         } else if (this.cities != null && !this.cities.isEmpty() && this.index >= 0 && this.index < this.cities.size()) {
             this.tvCity.setText(currentCityName());

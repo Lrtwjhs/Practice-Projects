@@ -765,7 +765,7 @@ public class CityActivity extends Activity {
                 public void onProgress(String str) {
                     // 主线文案始终是「定位中…」（有精度就附上），与主页一致；
                     // 「解析地名…」这类子步骤直接盖上去会让文字反复跳，看起来像闪
-                    CityActivity.this.tvLocate.setText(str != null && str.startsWith("定位中") ? str : Tips.LOCATING);
+                    CityActivity.this.tvLocate.setText(Tips.isLocating(str) ? str : Tips.LOCATING);
                 }
 
                 @Override // com.lumina.weather.util.Locator.Callback

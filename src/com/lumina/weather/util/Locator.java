@@ -77,7 +77,7 @@ public class Locator {
     private void begin() {
         this.running = true;
         this.bestFix = null;
-        this.callback.onProgress("定位中…");
+        this.callback.onProgress(Tips.LOCATING);
         if (this.lm == null) {
             this.lm = (LocationManager) this.activity.getSystemService(Context.LOCATION_SERVICE);
         }
@@ -190,7 +190,7 @@ public class Locator {
                     Locator.this.bestFix = location;
                 }
                 if (accuracy > 0.0f) {
-                    Locator.this.callback.onProgress("定位中… 精度 " + Math.round(accuracy) + "m");
+                    Locator.this.callback.onProgress(Tips.locatingWithAccuracy(Math.round(accuracy)));
                 }
                 if (accuracy > 0.0f && accuracy <= ACCEPT_ACCURACY_M) {
                     Locator.this.finish();

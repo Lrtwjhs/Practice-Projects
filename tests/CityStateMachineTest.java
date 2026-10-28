@@ -306,6 +306,54 @@ public class CityStateMachineTest {
         locateHere();
         check(locateHereCount == n, "9a 守卫应吞掉重复定位");
 
+        /* 场景 10：多定位城收敛（老版本脏数据）→ 保留第一个，其余降级为普通城 */
+        System.out.println("[10] 多定位城收敛");
+        resetAll();
+        spBootstrapped = true;   // 跳过首装补北京
+        spCities.add(mk("罗店镇", true));
+        spCities.add(mk("上海", true));
+        spCities.add(mk("北京", false));
+        cities = prefsGetCities();
+        int locCount = 0;
+        for (Map<String, Object> c : cities) if ((Boolean) c.get("located")) locCount++;
+        check(locCount == 1, "10a 多定位城应收敛为 1 个，实际 " + locCount);
+        check((Boolean) cities.get(0).get("located"), "10b 唯一定位城应在首位");
+
+        /* 场景 11：定位城被拖到非首位（SP 里 located 不在 0 位）→ 挪回首位 */
+        System.out.println("[11] 定位城拖回首位");
+        resetAll();
+        spBootstrapped = true;
+        spCities.add(mk("上海", false));
+        spCities.add(mk("罗店镇", true));
+        cities = prefsGetCities();
+        check((Boolean) cities.get(0).get("located") && "罗店镇".equals(cities.get(0).get("name")),
+                "11a 定位城应挪回首位，实际 " + cities);
+
+        /* 场景 12：普通城超 9 个名额 → 从末尾删 */
+        System.out.println("[12] 普通城超名额收敛");
+        resetAll();
+        spBootstrapped = true;
+        spCities.add(mk("罗店镇", true));
+        for (int i = 1; i <= 10; i++) spCities.add(mk("城" + i, false));
+        cities = prefsGetCities();
+        check(manualQuotaUsed(cities) <= 9, "12a 手动城名额应 ≤9，实际 " + manualQuotaUsed(cities));
+        check(cities.size() <= 10, "12b 总数应 ≤10，实际 " + cities.size());
+
+        /* 场景 13：脏数据组合——多定位城 + 定位城非首位 + 超名额 */
+        System.out.println("[13] 脏数据组合收敛");
+        resetAll();
+        spBootstrapped = true;
+        spCities.add(mk("上海", false));
+        spCities.add(mk("罗店镇", true));
+        spCities.add(mk("深圳", true));
+        for (int i = 1; i <= 10; i++) spCities.add(mk("城" + i, false));
+        cities = prefsGetCities();
+        int lc = 0;
+        for (Map<String, Object> c : cities) if ((Boolean) c.get("located")) lc++;
+        check(lc == 1, "13a 多定位城收敛为 1");
+        check((Boolean) cities.get(0).get("located"), "13b 定位城在首位");
+        check(manualQuotaUsed(cities) <= 9, "13c 手动名额 ≤9，实际 " + manualQuotaUsed(cities));
+
         System.out.println(fail == 0 ? "ALL PASS" : "FAILED " + fail);
     }
 }

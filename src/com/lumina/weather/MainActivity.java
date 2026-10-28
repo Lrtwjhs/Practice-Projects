@@ -103,6 +103,17 @@ public class MainActivity extends Activity {
     private boolean emptyMode = false;
     /* 定位流程进行中（含权限弹窗挂着）：重复触发直接忽略，保证转圈计数配对 */
     private boolean locateBusy = false;
+    /**
+     * 本次定位是否已经把「定位中…」写到顶栏。
+     * 缓存命中时定位几十毫秒就结束，这时写上去只会闪一下——先压着，秒回就干脆不写。
+     */
+    private boolean locateTextShown = false;
+    /** 压住「定位中…」的延时任务；定位提前结束要撤掉，否则会盖掉真实城名 */
+    private Runnable locateTextDelay;
+    /** 顶栏「定位中…」的最小驻留门槛：短于此不显示，长于此才值得让用户看见 */
+    private static final long LOCATE_TEXT_DELAY_MS = 120L;
+    /** 上一条提示条：新提示直接顶掉旧提示，避免「已定位到 XX」排在「定位中…」后面等两秒 */
+    private Toast lastToast;
     /* 用户在本会话内手动切过/选过/添加过城市：定位结果不再抢走当前页 */
     private boolean userNavigated = false;
     /* 主页滚动容器。每次回到可见都拉回顶部，上次停留的滚动位置不该带进下一次 */
@@ -536,6 +547,30 @@ public class MainActivity extends Activity {
         if (this.tvCity == null) {
             return;
         }
+        if (!this.locateTextShown) {
+            // 缓存命中时定位可能几十毫秒就出结果：这时写「定位中…」只会闪一下。
+            // 先压 LOCATE_TEXT_DELAY_MS，抢在这之前成功就根本不写，顶栏直接从旧城名跳到定位位置
+            this.ui.removeCallbacks(this.locateTextDelay);
+            this.locateTextDelay = new Runnable() { // from class: com.lumina.weather.MainActivity.14
+                @Override // java.lang.Runnable
+                public void run() {
+                    if (MainActivity.this.locateBusy && MainActivity.this.tvCity != null) {
+                        MainActivity.this.locateTextShown = true;
+                        MainActivity.this.applyLocatingText(str);
+                    }
+                }
+            };
+            this.ui.postDelayed(this.locateTextDelay, LOCATE_TEXT_DELAY_MS);
+            return;
+        }
+        applyLocatingText(str);
+    }
+
+    /** 真正把「定位中…」写到城名位置（有精度就附上精度） */
+    private void applyLocatingText(String str) {
+        if (this.tvCity == null) {
+            return;
+        }
         String text = Tips.LOCATING;
         if (Tips.isLocating(str) && str.contains(Tips.ACCURACY_MARK)) {
             text = str;
@@ -683,6 +718,9 @@ public class MainActivity extends Activity {
 
     private void endLocateUi() {
         this.locateBusy = false;
+        // 撤掉还没跑的「定位中…」：定位已经结束，再让它落地就会盖掉刚写上的真实城名
+        this.ui.removeCallbacks(this.locateTextDelay);
+        this.locateTextShown = false;
         if (this.breatheAnim != null) {
             this.breatheAnim.cancel();
         }
@@ -826,6 +864,10 @@ public class MainActivity extends Activity {
      * GradientDrawable 的 setColors 会按新色的 alpha 重算，不补一句 setAlpha
      * 就会把「首屏隐藏」这条打回原形——上一版用 ColorDrawable 时正是栽在这里。
      * 竖向三段：上段实色压住状态栏，中段略透让内容隐约透出，下段接近全透与天空融成一体。
+     *
+     * 三段的实度（2026-10-28 调整）：原为 255/200/110，中段 78%、下段 43%，
+     * 下段已经接近半透，和天空糊成一片，看起来像"没压住"。改为 255/224/150
+     * （100% / 88% / 59%）：中段明显更实，下段仍留过渡，不至于把天空拦腰切断。
      */
     private void applyHeaderTint(int color) {
         int r = Color.red(color);
@@ -833,8 +875,8 @@ public class MainActivity extends Activity {
         int b = Color.blue(color);
         this.headerBg.setColors(new int[]{
                 Color.argb(255, r, g, b),
-                Color.argb(200, r, g, b),
-                Color.argb(110, r, g, b)});
+                Color.argb(224, r, g, b),
+                Color.argb(150, r, g, b)});
         this.headerBg.setAlpha(this.headerAlpha);
     }
 
@@ -1278,6 +1320,12 @@ public class MainActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void toast(String str) {
-        Toast.makeText(this, str, 0).show();
+        // 弹新的之前先撤掉旧的。Toast 是系统级队列，上一条 LENGTH_SHORT 会占屏 2 秒，
+        // 不撤的话「已定位到 XX」要排队等「定位中…」走完才出现，提示条永远落后于城名
+        if (this.lastToast != null) {
+            this.lastToast.cancel();
+        }
+        this.lastToast = Toast.makeText(this, str, Toast.LENGTH_SHORT);
+        this.lastToast.show();
     }
 }

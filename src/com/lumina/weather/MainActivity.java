@@ -754,6 +754,11 @@ public class MainActivity extends Activity {
             // 这条路径原先直接 return，既不回填城名也不给任何反馈，顶栏就永远停在「定位中…」
             if (onLocatedPage) {
                 showLocatedBanner(city);
+            } else if (this.locateBanner == null) {
+                // 正在看别的城市：不打扰，但顶栏要回到当前城名，
+                // 否则会停在上一步写的「定位中…」上
+                this.tvCity.setText(currentCityName());
+                this.locateNameBefore = null;
             }
             return;
         }

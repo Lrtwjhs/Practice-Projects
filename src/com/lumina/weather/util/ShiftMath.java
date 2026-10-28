@@ -36,4 +36,21 @@ public final class ShiftMath {
         }
         return p > 1.0f ? 1.0f : p;
     }
+
+    /**
+     * 松手落位时长：按移动格数线性增长，起步 150ms、封顶 280ms。
+     *
+     * 自然物体的"放下"不是一瞬间钉到位置，而是带一段减速。太短（90ms）会像磁吸一样
+     * "啪"地吸进格位，手刚松开它已经到位了，于是"不是我在操作"；太长又显得沉。150ms 起步
+     * 让短距离落定有存在感，跨多格才略微拉长。
+     *
+     * @param distancePx 被拖行最终要移动的像素位移（松手时到目标格的差）
+     * @param rowStep    行距（像素），用于折算成格数
+     * @return 落位动画时长（毫秒）
+     */
+    public static long dropDuration(float distancePx, float rowStep) {
+        float step = rowStep <= 0.0f ? 1.0f : rowStep;
+        float grids = Math.abs(distancePx) / step;
+        return Math.max(150L, Math.min(280L, Math.round(grids * 150f)));
+    }
 }

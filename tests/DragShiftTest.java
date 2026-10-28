@@ -111,14 +111,48 @@ public class DragShiftTest {
         check("行距 60~144px 下公式一致", anyStep);
     }
 
+    /* ================= 松手落位时长 ================= */
+
+    static void drop() {
+        float step = 90f;
+        // 一格起步 150ms，不回退到 90ms 的"磁吸"体感
+        check("一格落位 150ms", ShiftMath.dropDuration(step, step) == 150L);
+        // 半格（松手位置离目标格不足一格）也按 150 起步，不更短
+        check("半格也 150ms 起步", ShiftMath.dropDuration(step / 2f, step) == 150L);
+        // 两格 300ms，封顶 280
+        check("两格封顶 280ms", ShiftMath.dropDuration(step * 2f, step) == 280L);
+        // 距离为 0（没移动）也是 150，但调用方不会对它做动画，这里只保证不返回 0
+        check("距离 0 返回 150", ShiftMath.dropDuration(0f, step) == 150L);
+        // rowStep 非法时不崩、按 1px 折算仍落在区间
+        check("rowStep=0 不崩且封顶", ShiftMath.dropDuration(900f, 0f) == 280L);
+        check("rowStep 负不崩且封顶", ShiftMath.dropDuration(-900f, -90f) == 280L);
+        // 单调不降：移动越远，落位时长不缩短
+        boolean mono = true;
+        long prev = -1;
+        for (int d = 0; d <= 900; d += 10) {
+            long v = ShiftMath.dropDuration(d, step);
+            if (v < prev) mono = false;
+            prev = v;
+        }
+        check("落位时长随距离单调不降", mono);
+        // 恒落在 [150, 280] 区间
+        boolean inRange = true;
+        for (int d = 0; d <= 2000; d += 17) {
+            long v = ShiftMath.dropDuration(d, step);
+            if (v < 150L || v > 280L) inRange = false;
+        }
+        check("任意距离恒在 150~280ms", inRange);
+    }
+
     public static void main(String[] a) {
         for (int n = 3; n <= 6; n++)
             for (int from = 1; from < n; from++)
                 for (int to = 1; to < n; to++)
                     if (from != to) simulate(n, from, to);
         progress();
+        drop();
         System.out.println(fail == 0
-                ? "落位 remove+insert + 让位进度 ALL PASS（位移都在区间内，进度逐行递进）"
+                ? "落位 remove+insert + 让位进度 + 落位时长 ALL PASS（位移都在区间内，进度逐行递进，时长单调封顶）"
                 : "FAILED " + fail);
     }
 }

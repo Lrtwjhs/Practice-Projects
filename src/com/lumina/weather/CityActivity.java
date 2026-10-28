@@ -15,6 +15,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.PathInterpolator;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -48,6 +49,9 @@ public class CityActivity extends Activity {
     private Locator locator;
     /* 定位流程进行中（含权限弹窗挂着）：重复触发直接忽略，与主页定位同一套守卫 */
     private boolean locateBusy = false;
+    /* 上一条提示条与它的性质：只有「过程性」提示（定位中…）允许被下一条顶掉，其余宁可排队也不丢 */
+    private Toast lastToast;
+    private boolean lastToastIsProcess = false;
     /* 收起动画的 180ms 里数据已变、界面未变，期间不再接受删除，避免按旧索引误删 */
     private boolean removing = false;
     /* 长按拖动排序：定位城固定在首位，其余行可拖动，松手保存 */
@@ -272,9 +276,10 @@ public class CityActivity extends Activity {
         int[] iArr = new int[2];
         view.getLocationOnScreen(iArr);
         this.dragGrabOffset = (iArr[1] + (view.getHeight() / 2)) - this.rowDownY;
-        // 拿起来的视觉反馈要快：90ms 内起量，手指已经开始动，拖久了像"拽不动"
+        // 拿起来要"抬"得有重量感：90ms 太短会像被弹起，150ms + 缓起缓收的曲线更像手把物品拎起来，
+        // 而不是开关一拨就弹开。松手比拿起略长、尾段更缓，呼应"落定"。
         view.animate().scaleX(1.03f).scaleY(1.03f).alpha(0.96f)
-                .setDuration(90L).setInterpolator(new DecelerateInterpolator(1.6f)).start();
+                .setDuration(150L).setInterpolator(new PathInterpolator(0.25f, 0.1f, 0.25f, 1.0f)).start();
         // 拖动期间不让 ScrollView 抢走后续事件
         view.getParent().requestDisallowInterceptTouchEvent(true);
     }
@@ -429,9 +434,9 @@ public class CityActivity extends Activity {
                 row.setTranslationY(-dir * step * p);
             } else if (row.getTranslationY() != 0.0f) {
                 // 手指拖回原区间：这行要退回原位。剩下的距离通常不足半格，用短动画收，
-                // 直接归零会在手指回退时看到一下硬跳
-                row.animate().translationY(0.0f).setDuration(100L)
-                        .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+                // 直接归零会在手指回退时看到一下硬跳；曲线与松手落位同一套，手感不打架
+                row.animate().translationY(0.0f).setDuration(120L)
+                        .setInterpolator(new PathInterpolator(0.15f, 0.6f, 0.2f, 1.0f)).start();
             }
         }
     }
@@ -503,9 +508,11 @@ public class CityActivity extends Activity {
         boolean moved = to >= 0 && from >= 0 && to != from && from < this.cities.size();
         final float finalTy = moved ? (to - from) * this.rowStep : 0.0f;
         final boolean zMoved = moved;
-        // 落位时长跟着距离走：一格 90~130ms 就够，跨多格才拉长。
-        // 原先固定 160ms，短距离也慢悠悠，松手那一刻明显感觉"沉"
-        long dropMs = Math.max(90L, Math.min(170L, Math.round(Math.abs(finalTy) * 0.85f)));
+        // 落位时长跟着距离走：一格 150ms 起，跨多格才拉长，封顶 280ms。
+        // 原先 90ms 起步太短，松手像"啪"地吸进格位，加上 DecelerateInterpolator(1.4) 起步极陡，
+        // 观感是"嗖地一下钉过去"，跟手指的动作对不上。现在换平滑减速曲线，从手指松开的
+        // 速度里"顺势滑过去"，落定的存在感由 150ms 起步保证。
+        long dropMs = ShiftMath.dropDuration(finalTy, this.rowStep);
         // 让位中的行补齐到满格。跟随式下它们可能只走到六成，这里用与被拖行相同的时长收尾，
         // 两边同时到位；若像原先那样直接 setTranslationY 瞬移，松手瞬间会看到让位行跳一下
         float[] targets = this.shiftTargets;
@@ -518,14 +525,14 @@ public class CityActivity extends Activity {
             row.animate().cancel();
             if (row.getTranslationY() != want) {
                 row.animate().translationY(want).setDuration(dropMs)
-                        .setInterpolator(new DecelerateInterpolator(1.4f)).start();
+                        .setInterpolator(new PathInterpolator(0.15f, 0.6f, 0.2f, 1.0f)).start();
             }
         }
         this.dragging = false;
         this.dropping = true;
         // 被拖行滑到目标格位并恢复原尺寸，动画收尾时才真正重排数据
         viewOld.animate().translationY(finalTy).scaleX(1.0f).scaleY(1.0f).alpha(1.0f)
-                .setDuration(dropMs).setInterpolator(new DecelerateInterpolator(1.4f))
+                .setDuration(dropMs).setInterpolator(new PathInterpolator(0.15f, 0.6f, 0.2f, 1.0f))
                 .withEndAction(new Runnable() { // from class: com.lumina.weather.CityActivity.13
                     @Override // java.lang.Runnable
                     public void run() {
@@ -812,7 +819,7 @@ public class CityActivity extends Activity {
         // 再补一句同文案的提示条。文案集中在 Tips，两页共用一份，不会各写各的
         this.locateBusy = true;
         this.tvLocate.setText(Tips.LOCATING);
-        this.toast(Tips.LOCATING);
+        this.toastProcess(Tips.LOCATING);
         this.locator.start();
     }
 
@@ -881,6 +888,21 @@ public class CityActivity extends Activity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void toast(String str) {
-        Toast.makeText(this, str, 0).show();
+        showToast(str, false);
+    }
+
+    /** 过程性提示（「定位中…」）：临时状态，可被下一条顶掉，否则成功提示要排在它后面等 2 秒 */
+    private void toastProcess(String str) {
+        showToast(str, true);
+    }
+
+    /** 与主页同一套规则：只有过程性提示允许被取消，错误与结果提示宁可排队也不丢 */
+    private void showToast(String str, boolean process) {
+        if (this.lastToast != null && this.lastToastIsProcess) {
+            this.lastToast.cancel();
+        }
+        this.lastToast = Toast.makeText(this, str, Toast.LENGTH_SHORT);
+        this.lastToastIsProcess = process;
+        this.lastToast.show();
     }
 }

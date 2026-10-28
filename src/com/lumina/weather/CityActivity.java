@@ -25,6 +25,7 @@ import com.lumina.weather.api.WeatherApi;
 import com.lumina.weather.model.Models;
 import com.lumina.weather.store.Prefs;
 import com.lumina.weather.util.Locator;
+import com.lumina.weather.util.Tips;
 import java.util.ArrayList;
 import java.util.Iterator;
 
@@ -72,6 +73,8 @@ public class CityActivity extends Activity {
     private int edgeDir;
     private boolean edgeRunning;
     private int edgeDepth;
+    /* 贴边持续的帧数：贴得越久滚得越快，避免"贴住半天不动"的迟滞感 */
+    private int edgeTicks;
     private float lastRawY;
     /* 复用的取坐标数组，拖动中每帧都要用，避免频繁分配 */
     private final int[] tmpLoc = new int[2];
@@ -85,7 +88,8 @@ public class CityActivity extends Activity {
                     CityActivity.this.rowDownY = motionEvent.getRawY();
                 }
                 return false;
-            }            int actionMasked = motionEvent.getActionMasked();
+            }
+            int actionMasked = motionEvent.getActionMasked();
             if (actionMasked == MotionEvent.ACTION_MOVE) {
                 CityActivity.this.onDragMove(motionEvent.getRawY());
                 return true;
@@ -229,6 +233,11 @@ public class CityActivity extends Activity {
         this.dragScroll0 = this.cityScroll == null ? 0 : this.cityScroll.getScrollY();
         this.edgeDir = 0;
         this.edgeDepth = 0;
+        this.edgeTicks = 0;
+        // 列表还在惯性滑动时按下：先把 fling 掐掉，否则起手几帧行会被带着跑，跟手是"黏"的
+        if (this.cityScroll != null) {
+            this.cityScroll.smoothScrollBy(0, 0);
+        }
         // 长按成功的触感反馈：手指贴在屏幕上时，视觉变化要慢半拍，震动先给"拿起来了"的确认
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         // 抬高 Z 轴：LinearLayout 里后添加的兄弟会盖住先添加的，往下拖时行会被下方行压在
@@ -262,7 +271,9 @@ public class CityActivity extends Activity {
         int[] iArr = new int[2];
         view.getLocationOnScreen(iArr);
         this.dragGrabOffset = (iArr[1] + (view.getHeight() / 2)) - this.rowDownY;
-        view.animate().scaleX(1.03f).scaleY(1.03f).alpha(0.9f).setDuration(120L).setInterpolator(new DecelerateInterpolator()).start();
+        // 拿起来的视觉反馈要快：90ms 内起量，手指已经开始动，拖久了像"拽不动"
+        view.animate().scaleX(1.03f).scaleY(1.03f).alpha(0.96f)
+                .setDuration(90L).setInterpolator(new DecelerateInterpolator(1.6f)).start();
         // 拖动期间不让 ScrollView 抢走后续事件
         view.getParent().requestDisallowInterceptTouchEvent(true);
     }
@@ -296,6 +307,9 @@ public class CityActivity extends Activity {
         // 判定用「让位后」的位置（getTop + 当前让位偏移），避免与视觉脱节
         this.cityList.getLocationOnScreen(this.tmpLoc);
         int dragCenter = (((int) (rawY + this.dragGrabOffset)) - this.tmpLoc[1]);
+        // 滞回带：手指停在两行中线上时不要来回换目标。原先只比行 top、且没有回差，
+        // 指尖微抖就会让 dragTarget 在两行之间反复横跳，让位动画跟着反复反向，看着一卡一卡
+        int hyst = Math.max(6, Math.min(18, this.rowStep / 5));
         int i = this.dragIndex;
         for (int i2 = first; i2 < this.cityList.getChildCount(); i2++) {
             if (i2 == this.dragIndex) {
@@ -305,11 +319,21 @@ public class CityActivity extends Activity {
             if (childAt == null) {
                 continue;
             }
-            int top = childAt.getTop() + ((int) childAt.getTranslationY());
-            if (this.dragIndex < i2 && dragCenter > top) {
-                i = Math.max(i, i2);
-            } else if (this.dragIndex > i2 && dragCenter < top + childAt.getHeight()) {
-                i = Math.min(i, i2);
+            // 行中心按「让位目标」算，不读动画中间值：判定立刻反映决策后的布局，
+            // 不用等 120ms 让位动画跑完才追上手指（原先这里是最大的延迟来源）
+            int shift = (this.shiftTargets != null && i2 < this.shiftTargets.length) ? ((int) this.shiftTargets[i2]) : 0;
+            int center = childAt.getTop() + shift + (childAt.getHeight() / 2);
+            if (this.dragIndex < i2) {
+                // 已纳入目标的行：手指要退回中线以上才踢出；未纳入：越过中线才算进来
+                int need = center + (i2 <= this.dragTarget ? -hyst : hyst);
+                if (dragCenter > need) {
+                    i = Math.max(i, i2);
+                }
+            } else {
+                int need = center + (i2 >= this.dragTarget ? hyst : -hyst);
+                if (dragCenter < need) {
+                    i = Math.min(i, i2);
+                }
             }
         }
         this.dragTarget = i;
@@ -337,6 +361,7 @@ public class CityActivity extends Activity {
             this.edgeDepth = (int) (rawY - bottomEdge);
         } else {
             this.edgeDir = 0;
+            this.edgeTicks = 0;
         }
         if (this.edgeDir != 0 && !this.edgeRunning) {
             this.edgeRunning = true;
@@ -352,7 +377,8 @@ public class CityActivity extends Activity {
                 CityActivity.this.edgeRunning = false;
                 return;
             }
-            int step = Math.max(3, Math.min(14, CityActivity.this.edgeDepth / 8));
+            int step = Math.max(2, Math.min(20, CityActivity.this.edgeDepth / 6)) + Math.min(10, CityActivity.this.edgeTicks / 6);
+            CityActivity.this.edgeTicks++;
             int before = CityActivity.this.cityScroll.getScrollY();
             CityActivity.this.cityScroll.scrollBy(0, CityActivity.this.edgeDir * step);
             if (CityActivity.this.cityScroll.getScrollY() == before) {
@@ -389,7 +415,8 @@ public class CityActivity extends Activity {
                 }
                 this.shiftTargets[k] = ty;
             }
-            row.animate().translationY(ty).setDuration(150L).setInterpolator(new DecelerateInterpolator()).start();
+            row.animate().translationY(ty).setDuration(120L)
+                    .setInterpolator(new DecelerateInterpolator(1.6f)).start();
         }
     }
 
@@ -472,9 +499,12 @@ public class CityActivity extends Activity {
         this.dropping = true;
         final float finalTy = moved ? (to - from) * this.rowStep : 0.0f;
         final boolean zMoved = moved;
+        // 落位时长跟着距离走：一格 90~130ms 就够，跨多格才拉长。
+        // 原先固定 160ms，短距离也慢悠悠，松手那一刻明显感觉"沉"
+        long dropMs = Math.max(90L, Math.min(170L, Math.round(Math.abs(finalTy) * 0.85f)));
         // 被拖行滑到目标格位并恢复原尺寸，动画收尾时才真正重排数据
         viewOld.animate().translationY(finalTy).scaleX(1.0f).scaleY(1.0f).alpha(1.0f)
-                .setDuration(160L).setInterpolator(new DecelerateInterpolator())
+                .setDuration(dropMs).setInterpolator(new DecelerateInterpolator(1.4f))
                 .withEndAction(new Runnable() { // from class: com.lumina.weather.CityActivity.13
                     @Override // java.lang.Runnable
                     public void run() {
@@ -733,8 +763,9 @@ public class CityActivity extends Activity {
             this.locator = new Locator(this, new Locator.Callback() { // from class: com.lumina.weather.CityActivity.9
                 @Override // com.lumina.weather.util.Locator.Callback
                 public void onProgress(String str) {
-                    // 进度常驻显示在定位行，与主页顶部「定位中…」一致，不闪退
-                    CityActivity.this.tvLocate.setText(str);
+                    // 主线文案始终是「定位中…」（有精度就附上），与主页一致；
+                    // 「解析地名…」这类子步骤直接盖上去会让文字反复跳，看起来像闪
+                    CityActivity.this.tvLocate.setText(str != null && str.startsWith("定位中") ? str : Tips.LOCATING);
                 }
 
                 @Override // com.lumina.weather.util.Locator.Callback
@@ -757,10 +788,10 @@ public class CityActivity extends Activity {
             });
         }
         // 点下定位先给反馈：定位行直接写「定位中…」（页面内常驻，与主页一致），
-        // 再补一句 toast。反查地名在网络不顺时要等几秒，只有静默太隐蔽
+        // 再补一句同文案的提示条。文案集中在 Tips，两页共用一份，不会各写各的
         this.locateBusy = true;
-        this.tvLocate.setText("定位中…");
-        this.toast("正在定位…");
+        this.tvLocate.setText(Tips.LOCATING);
+        this.toast(Tips.LOCATING);
         this.locator.start();
     }
 
@@ -805,7 +836,7 @@ public class CityActivity extends Activity {
         prefs.saveCities(this.cities);
         prefs.setCurrentIndex(0);
         prefs.setCurrentKey(city.key());
-        toast("已定位到 " + (city.detail.isEmpty() ? city.name : city.name + city.detail));
+        toast(Tips.LOCATED + (city.detail.isEmpty() ? city.name : city.name + city.detail));
         setResult(-1);
         finish();
     }

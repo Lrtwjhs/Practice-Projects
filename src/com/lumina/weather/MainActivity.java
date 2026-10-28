@@ -9,13 +9,14 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
+import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
 import android.view.LayoutInflater;
+import android.view.TouchDelegate;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.AccelerateDecelerateInterpolator;
@@ -39,6 +40,7 @@ import com.lumina.weather.ui.TempBarView;
 import com.lumina.weather.ui.WeatherIconView;
 import com.lumina.weather.util.Locator;
 import com.lumina.weather.util.Lunar;
+import com.lumina.weather.util.Tips;
 import com.lumina.weather.util.Units;
 import com.lumina.weather.util.WCode;
 import java.text.SimpleDateFormat;
@@ -52,8 +54,6 @@ public class MainActivity extends Activity {
     private static final long FULL_MS = 1800000;
     private static final int REQ_CITY = 1001;
     private static final long TICK_MS = 21000;
-    /* 定位成功的「已定位到 XX」在顶栏停留多久，之后落回真实城名 */
-    private static final long LOCATE_BANNER_MS = 1800L;
     /* 顶栏横幅的兜底色（夜间深蓝），收到天气后按天空顶部色渐变过去 */
     private static final int HEADER_TINT_DEFAULT = Color.rgb(15, 26, 46);
     private static final String[] WEEK_NAMES = {"周日", "周一", "周二", "周三", "周四", "周五", "周六"};
@@ -72,12 +72,19 @@ public class MainActivity extends Activity {
     private SunPathView sunPath;
     private Locator locator;
     private View headerBar;
-    private final ColorDrawable headerBg = new ColorDrawable(HEADER_TINT_DEFAULT);
+    /*
+     * 顶栏横幅底色：由当前天气的天空顶部色竖向渐隐到底，滚动时才显形。
+     * 原先用 ColorDrawable 单色，每次 setColor 会把透明度重置成 255——首屏一渲染天气
+     * 就压出一条不透明色带，把整屏天空割开。改成渐变后即使显形也是从天空中"长出来"的过渡。
+     */
+    private final GradientDrawable headerBg = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{HEADER_TINT_DEFAULT, HEADER_TINT_DEFAULT, Color.TRANSPARENT});
     /* 顶栏横幅当前的天气色：换天气时按 600ms 渐变过去，与 SkyView 的换色同节奏 */
     private int headerTint = HEADER_TINT_DEFAULT;
+    /* 滚动决定的显形程度（0~255）。setColors 会重置透明度，每次刷色后要按它重放 */
+    private int headerAlpha = 0;
     private ValueAnimator headerTintAnim;
-    /* 定位成功后的顶栏文案「已定位到 XX」；非空期间接管城市名，数据刷新不得覆盖 */
-    private String locateBanner;
     private TextView tvAqi;
     private TextView tvCity;
     private TextView tvCond;
@@ -130,21 +137,6 @@ public class MainActivity extends Activity {
             MainActivity.this.ui.postDelayed(this, MainActivity.TICK_MS);
         }
     };
-    /* 「已定位到 XX」停留结束：落回当前真实城名 */
-    private final Runnable clearLocateBanner = new Runnable() {
-        @Override // java.lang.Runnable
-        public void run() {
-            MainActivity.this.locateBanner = null;
-            if (MainActivity.this.tvCity == null) {
-                return;
-            }
-            MainActivity.this.tvCity.animate().cancel();
-            MainActivity.this.tvCity.setAlpha(1.0f);
-            MainActivity.this.tvCity.setScaleX(1.0f);
-            MainActivity.this.tvCity.setScaleY(1.0f);
-            MainActivity.this.tvCity.setText(MainActivity.this.currentCityName());
-        }
-    };
 
     @Override // android.app.Activity
     protected void onCreate(Bundle bundle) {
@@ -174,16 +166,16 @@ public class MainActivity extends Activity {
             this.headerBar = this.root.findViewWithTag("headerBar");
             if (this.headerBar != null) {
                 this.headerBar.setBackground(this.headerBg);
+                // 首屏必须完全透明：横幅只在往下滚动后才渐显，一起手就压一条色带会把天空割开
+                this.headerBg.setAlpha(0);
             }
-            // 顶栏横幅只在往下滚动后渐显（alpha = 滚动量×3，封顶 255）。
-            // ColorDrawable 初始是不透明的，不显式置 0 的话首屏就压着一条深色横幅，
-            // 和整屏天空图割裂——必须在挂上背景的当下归零
-            this.headerBg.setAlpha(0);
             this.scroller = (ScrollView) findViewById(R.id.scroller);
             this.scroller.setOnScrollChangeListener(new View.OnScrollChangeListener() { // from class: com.lumina.weather.MainActivity.11
                 @Override // android.view.View.OnScrollChangeListener
                 public void onScrollChange(View view, int i, int i2, int i3, int i4) {
-                    MainActivity.this.headerBg.setAlpha(Math.min(255, i2 * 3));
+                    // 显形程度只由滚动量决定（约滚 85px 到全实），与天气换色互不干扰
+                    MainActivity.this.headerAlpha = Math.min(255, i2 * 3);
+                    MainActivity.this.headerBg.setAlpha(MainActivity.this.headerAlpha);
                 }
             });
             this.cities = Prefs.get(this).getCities();
@@ -216,6 +208,9 @@ public class MainActivity extends Activity {
                     MainActivity.this.locateHere(true);
                 }
             });
+            // 图标本体只有 18dp，指尖很难踩准；热区扩到 44dp（Material 最小触控尺寸）。
+            // 这块区域除了定位没有别的操作，放大了不会误触旁边的城市名
+            expandLocateHitArea();
             if (this.root != null) {
                 this.root.setOnSwipeListener(new SwipeFrameLayout.OnSwipeListener() { // from class: com.lumina.weather.MainActivity.4
                     @Override // com.lumina.weather.ui.SwipeFrameLayout.OnSwipeListener
@@ -315,7 +310,6 @@ public class MainActivity extends Activity {
         if (this.headerTintAnim != null) {
             this.headerTintAnim.cancel();
         }
-        this.ui.removeCallbacks(this.clearLocateBanner);
         this.ui.removeCallbacks(this.ticker);
         super.onDestroy();
     }
@@ -414,10 +408,7 @@ public class MainActivity extends Activity {
             this.placeholder = true;
             this.lastBundle = null;
             this.lastFull = 0L;
-            // 「已定位到 XX」正在顶栏停留时不要被占位文案盖掉
-            if (this.locateBanner == null) {
-                this.tvCity.setText(displayName(city));
-            }
+            this.tvCity.setText(displayName(city));
             this.ivLocated.setVisibility(city.located ? 0 : 8);
             this.tvTemp.setText("--°");
             this.tvCond.setText("正在获取天气…");
@@ -449,7 +440,7 @@ public class MainActivity extends Activity {
         this.placeholder = true;
         this.lastBundle = null;
         this.lastFull = 0L;
-        this.tvCity.setText("定位中…");
+        this.tvCity.setText(Tips.LOCATING);
         this.ivLocated.setVisibility(0);
         this.ivLocated.setAlpha(0.9f);
         this.tvTemp.setText("--°");
@@ -537,15 +528,15 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * 定位中的顶栏文案：全程常驻「定位中…」，有精度就附在后面。
-     * 原先 onProgress 是空实现，点下定位瞬间写过一次「定位中…」就再没下文，
-     * 反查地名那几秒看起来像卡住了；城市页一直是逐条落进度，这里补齐同一套。
+     * 定位中的顶栏文案：图标右边的城市名位置常驻「定位中…」，有精度就附在后面。
+     * 这是原有逻辑（原先 onProgress 是空实现，写过一次就再没下文，那几秒看起来像卡住），
+     * 现在由 onProgress 持续续上，与图标呼吸、底部提示条「定位中…」三处同步。
      */
     private void showLocatingText(String str) {
         if (this.tvCity == null) {
             return;
         }
-        String text = "定位中…";
+        String text = Tips.LOCATING;
         if (str != null && str.startsWith("定位中") && str.contains("精度")) {
             text = str;
         }
@@ -557,27 +548,35 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * 定位成功的即时反馈：顶栏在「定位中…」之后接一句「已定位到 XX」，停留 1.8 秒再落回城名。
-     * 原先只有一句 toast，而「静默保位」那条路径连 toast 都没有，顶部就一直挂着「定位中…」，
-     * 看起来像定位没成功。与城市页定位行「定位中… → 已定位到 XX」是同一套说法。
+     * 定位成功的提示条：与城市页同一句「已定位到 xx」，两页共用 {@link Tips} 里的文案，不自造新句子。
+     * 顶栏城市名同时落回真实城名——「已定位到」只走提示条，不占城市名位置。
      */
-    private void showLocatedBanner(Models.City city) {
-        if (city == null || this.tvCity == null) {
+    private void notifyLocated(Models.City city) {
+        if (city == null) {
             return;
         }
-        this.locateNameBefore = null;
-        this.locateBanner = displayName(city);
-        this.tvCity.animate().cancel();
-        this.tvCity.setText("已定位到 " + this.locateBanner);
-        this.tvCity.setAlpha(0.0f);
-        if (this.tvCity.getWidth() > 0) {
-            this.tvCity.setPivotX(this.tvCity.getWidth() / 2.0f);
-            this.tvCity.setPivotY(this.tvCity.getHeight() / 2.0f);
+        String name = displayName(city);
+        if (name == null || name.isEmpty()) {
+            return;
         }
+        this.toast(Tips.LOCATED + name);
+    }
+
+    /**
+     * 定位换城时城市名轻点一下（1 → 1.06 → 1）：提示条在屏幕底部，落点是顶栏的城名，
+     * 给这一处一个轻微的缩放，视线才知道"变的是这里"。与 AQI 胶囊用的是同一套缩放语言。
+     */
+    private void pulseCityName() {
+        if (this.tvCity == null) {
+            return;
+        }
+        this.tvCity.animate().cancel();
+        this.tvCity.setPivotX(this.tvCity.getWidth() / 2.0f);
+        this.tvCity.setPivotY(this.tvCity.getHeight() / 2.0f);
         this.tvCity.setScaleX(1.0f);
         this.tvCity.setScaleY(1.0f);
-        this.tvCity.animate().alpha(1.0f).scaleX(1.06f).scaleY(1.06f)
-                .setDuration(160L).setInterpolator(new DecelerateInterpolator())
+        this.tvCity.animate().scaleX(1.06f).scaleY(1.06f).setDuration(120L)
+                .setInterpolator(new DecelerateInterpolator())
                 .withEndAction(new Runnable() {
                     @Override // java.lang.Runnable
                     public void run() {
@@ -585,19 +584,15 @@ public class MainActivity extends Activity {
                                 .setDuration(180L).setInterpolator(new DecelerateInterpolator()).start();
                     }
                 }).start();
-        this.ui.removeCallbacks(this.clearLocateBanner);
-        this.ui.postDelayed(this.clearLocateBanner, LOCATE_BANNER_MS);
     }
 
-    /** 定位失败后还原顶部城市名（成功时由 showCity / 已定位提示自己覆盖，无需调用） */
+    /** 定位失败后还原顶部城市名（成功时由 showCity 重新渲染覆盖） */
     private void restoreCityName() {
-        if (this.locateBanner != null) {
-            return;
-        }
-        if (this.locateNameBefore != null && !this.locateNameBefore.isEmpty()) {
-            this.tvCity.setText(this.locateNameBefore);
+        String before = this.locateNameBefore;
+        if (before != null && !before.isEmpty() && !before.startsWith("定位中")) {
+            this.tvCity.setText(before);
         } else if (this.cities != null && !this.cities.isEmpty() && this.index >= 0 && this.index < this.cities.size()) {
-            this.tvCity.setText(this.cities.get(this.index).name);
+            this.tvCity.setText(currentCityName());
         }
         this.locateNameBefore = null;
     }
@@ -656,13 +651,13 @@ public class MainActivity extends Activity {
         }
         // 点下定位先给反馈：顶栏直接写「定位中…」，之后由 onProgress 持续刷新，
         // 图标同时呼吸脉动。反查地名在网络不顺时要等几秒，只有转圈和脉动太隐蔽
-        this.locateBanner = null;
-        this.ui.removeCallbacks(this.clearLocateBanner);
         this.locateNameBefore = this.tvCity.getText().toString();
-        showLocatingText("定位中…");
+        showLocatingText(Tips.LOCATING);
         this.locateBusy = true;
         beginSpin();
         startBreathe();
+        // 提示条复用城市页那句，不再另造文案；三处（呼吸、城名位、提示条）同时给信号
+        this.toast(Tips.LOCATING);
         this.locator.start();
     }
 
@@ -754,15 +749,18 @@ public class MainActivity extends Activity {
             if (onLocatedPage && cityOld != null && this.lastBundle != null && this.lastBundle.city != null && this.lastBundle.city.key().equals(cityOld.key())) {
                 showCity();
             }
-            // 正在看的就是定位城：即便不抢页也要把「已定位到 XX」说出来。
+            // 正在看的就是定位城：顶栏落回「定位位置」本身，成功提示条另说。
             // 这条路径原先直接 return，既不回填城名也不给任何反馈，顶栏就永远停在「定位中…」
             if (onLocatedPage) {
-                showLocatedBanner(city);
-            } else if (this.locateBanner == null) {
-                // 正在看别的城市：不打扰，但顶栏要回到当前城名，
-                // 否则会停在上一步写的「定位中…」上
+                this.tvCity.setText(displayName(this.cities.get(0)));
+                this.locateNameBefore = null;
+                notifyLocated(city);
+            } else {
+                // 正在看别的城市：不抢页，但顶栏要回到当前城名（否则停在「定位中…」），
+                // 定位成功的提示条照常给——用户点的是定位，总得知道结果
                 this.tvCity.setText(currentCityName());
                 this.locateNameBefore = null;
+                notifyLocated(city);
             }
             return;
         }
@@ -785,9 +783,13 @@ public class MainActivity extends Activity {
         this.suppressFadeIn = true;
         showCity();
         this.suppressFadeIn = false;
-        // 反馈统一交给顶栏「已定位到 XX」（带一次轻点放大），不再额外弹 toast：
-        // 同一句话在顶栏和屏幕底部各说一遍，看起来像两个提示在抢注意力
-        showLocatedBanner(city);
+        // 反馈交给底部提示条「已定位到 XX」（与城市页同句），城名再轻点一下做定位落点提示；
+        // 顶栏城市名不再被提示文案占用，始终是真实的城市名
+        this.locateNameBefore = null;
+        if (!zExisted) {
+            pulseCityName();
+        }
+        notifyLocated(city);
     }
 
     /**
@@ -801,7 +803,7 @@ public class MainActivity extends Activity {
         }
         if (this.headerTintAnim != null) {
             this.headerTintAnim.cancel();
-            this.headerBg.setColor(this.headerTint);
+            applyHeaderTint(this.headerTint);
         }
         final int from = this.headerTint;
         this.headerTint = target;
@@ -812,11 +814,28 @@ public class MainActivity extends Activity {
         valueAnimatorOfFloat.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.lumina.weather.MainActivity.13
             @Override // android.animation.ValueAnimator.AnimatorUpdateListener
             public void onAnimationUpdate(ValueAnimator valueAnimator) {
-                MainActivity.this.headerBg.setColor(((Integer) argbEvaluator.evaluate(valueAnimator.getAnimatedFraction(), Integer.valueOf(from), Integer.valueOf(target))).intValue());
+                applyHeaderTint(((Integer) argbEvaluator.evaluate(valueAnimator.getAnimatedFraction(), Integer.valueOf(from), Integer.valueOf(target))).intValue());
             }
         });
         this.headerTintAnim = valueAnimatorOfFloat;
         valueAnimatorOfFloat.start();
+    }
+
+    /**
+     * 把天气色刷进顶栏渐变，并重放滚动决定的透明度。
+     * GradientDrawable 的 setColors 会按新色的 alpha 重算，不补一句 setAlpha
+     * 就会把「首屏隐藏」这条打回原形——上一版用 ColorDrawable 时正是栽在这里。
+     * 竖向三段：上段实色压住状态栏，中段略透让内容隐约透出，下段接近全透与天空融成一体。
+     */
+    private void applyHeaderTint(int color) {
+        int r = Color.red(color);
+        int g = Color.green(color);
+        int b = Color.blue(color);
+        this.headerBg.setColors(new int[]{
+                Color.argb(255, r, g, b),
+                Color.argb(200, r, g, b),
+                Color.argb(110, r, g, b)});
+        this.headerBg.setAlpha(this.headerAlpha);
     }
 
     @Override // android.app.Activity
@@ -1034,11 +1053,10 @@ public class MainActivity extends Activity {
         }
         // 顶栏横幅与天空同色系，随天气/昼夜一起变
         tintHeader(iType, current.isDay);
-        // 「已定位到 XX」停留期间不回填城名，否则一闪就被数据盖掉
-        if (this.locateBanner == null) {
-            this.tvCity.setText(displayName(bundle.city));
-        }
+        this.tvCity.setText(displayName(bundle.city));
         this.ivLocated.setVisibility(bundle.city.located ? 0 : 8);
+        // 是否定位城会随切城变化：可见性一变，热区就得重新铺一次
+        expandLocateHitArea();
         this.tvTemp.setText(Math.round(current.temp) + "°");
         String str = "";
         if (!bundle.days.isEmpty()) {
@@ -1209,6 +1227,53 @@ public class MainActivity extends Activity {
 
     private float dp(float f) {
         return TypedValue.applyDimension(1, f, getResources().getDisplayMetrics());
+    }
+
+    /**
+     * 定位图标的点击热区：18dp 的图标指尖很难踩准，扩到 44dp（Material 最小触控尺寸）。
+     * TouchDelegate 只放大可点区域，不动布局——图标与城市名的位置、间距一个像素都不变。
+     * 委托挂在父容器上，矩形用父坐标（getHitRect 正好是父坐标）；越界的部分会被父容器裁掉，
+     * 所以再往父边界内收一次。图标处于 GONE（当前不是定位城）时撤掉委托，
+     * 免得那块区域还能误触发定位。
+     */
+    private void expandLocateHitArea() {
+        final View icon = this.ivLocated;
+        if (icon == null) {
+            return;
+        }
+        final View parent = icon.getParent() instanceof View ? (View) icon.getParent() : null;
+        if (parent == null) {
+            return;
+        }
+        // 等一次布局：创建时图标可能还没量出尺寸
+        parent.post(new Runnable() {
+            @Override // java.lang.Runnable
+            public void run() {
+                if (icon.getVisibility() != View.VISIBLE || icon.getWidth() <= 0 || icon.getHeight() <= 0) {
+                    parent.setTouchDelegate(null);
+                    return;
+                }
+                Rect rect = new Rect();
+                icon.getHitRect(rect);
+                int edge = (int) dp(44.0f);
+                int dx = Math.max(0, (edge - rect.width()) / 2);
+                int dy = Math.max(0, (edge - rect.height()) / 2);
+                rect.inset(-dx, -dy);
+                if (rect.left < 0) {
+                    rect.left = 0;
+                }
+                if (rect.top < 0) {
+                    rect.top = 0;
+                }
+                if (rect.right > parent.getWidth()) {
+                    rect.right = parent.getWidth();
+                }
+                if (rect.bottom > parent.getHeight()) {
+                    rect.bottom = parent.getHeight();
+                }
+                parent.setTouchDelegate(new TouchDelegate(rect, icon));
+            }
+        });
     }
 
     /* JADX INFO: Access modifiers changed from: private */

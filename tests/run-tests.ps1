@@ -21,9 +21,20 @@ $srcFiles = Get-ChildItem -Path (Join-Path $root "src") -Recurse -Filter *.java 
 & $javac -nowarn -source 8 -target 8 -encoding UTF-8 -classpath $jar -d $src $srcFiles
 if ($LASTEXITCODE -ne 0) { Write-Host "产品源码编译失败" -ForegroundColor Red; exit 1 }
 
+Write-Host "== 编译测试替身（android / org.json 的最小可用实现） ==" -ForegroundColor Cyan
+# android.jar 里的 Color 与 org.json 全是 Stub!，一调用就抛；有了替身，
+# Prefs / Models / WeatherApi 这些以前只能在「照抄模型」里间接验证的类才能真跑起来
+$shimSrc = Join-Path $root "tests\shim"
+if (Test-Path $shimSrc) {
+    $shimFiles = Get-ChildItem -Path $shimSrc -Recurse -Filter *.java | ForEach-Object { $_.FullName }
+    & $javac -encoding UTF-8 -nowarn -d $out $shimFiles
+    if ($LASTEXITCODE -ne 0) { Write-Host "测试替身编译失败" -ForegroundColor Red; exit 1 }
+}
+
 Write-Host "== 编译测试 ==" -ForegroundColor Cyan
 $testFiles = Get-ChildItem -Path (Join-Path $root "tests") -Filter *.java | ForEach-Object { $_.FullName }
-& $javac -encoding UTF-8 -nowarn -classpath "$src;$jar" -d $out $testFiles
+# 替身目录 $out 必须排在 android.jar 之前，否则拿到的是会抛 Stub! 的原版
+& $javac -encoding UTF-8 -nowarn -classpath "$out;$src;$jar" -d $out $testFiles
 if ($LASTEXITCODE -ne 0) { Write-Host "测试编译失败" -ForegroundColor Red; exit 1 }
 
 Write-Host "== 执行 ==" -ForegroundColor Cyan
@@ -38,6 +49,24 @@ foreach ($t in @("CityFlowTest","CityRuleTest","DragShiftTest","IndexShiftTest",
         $result | Select-Object -First 6 | ForEach-Object { Write-Host "      $_" }
         $failed++
     }
+}
+
+# 100 项单元测试：跑在产品真实实现上（Prefs / Models / WeatherApi / Units / WCode / Lunar / 顶栏配色）
+# 判定看「缺陷数」，不看整行是否含 PASS——有缺陷时它一定会红，红即待修清单
+Write-Host ("  {0,-16} " -f "Unit100Test") -NoNewline
+$u100 = & $java -classpath "$out;$src;$jar" Unit100Test 2>&1
+$summary = ($u100 | Where-Object { $_ -match "断言总数" })
+$failLine = ($u100 | Where-Object { $_ -match "缺陷清单" })
+if ($summary -match "缺陷 0") {
+    Write-Host ($summary -replace "^-+ ", "") -ForegroundColor Green
+} else {
+    Write-Host ($summary -replace "^-+ ", "") -ForegroundColor Red
+    $show = $false
+    foreach ($l in $u100) {
+        if ($l -match "缺陷清单") { $show = $true; continue }
+        if ($show -and $l.Trim() -ne "") { Write-Host "      $l" }
+    }
+    $failed++
 }
 
 # 布局-代码交叉校验：这类错误编译期查不出，只在真机运行时崩

@@ -68,6 +68,11 @@ public final class CityDB {
         entries = list;
     }
 
+    /** 预热：提前解析 392 条数据并缓存，城市页打开时调用，首次搜索零解析开销。幂等。 */
+    public static void preload() {
+        ensureLoaded();
+    }
+
     /** 检索：命中返回（最多 8 条），无命中返回空列表。 */
     public static ArrayList<Models.City> search(String q) {
         ensureLoaded();

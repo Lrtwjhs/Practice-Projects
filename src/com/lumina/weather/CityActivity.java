@@ -119,6 +119,8 @@ public class CityActivity extends Activity {
         this.tvMyHeader = (TextView) findViewById(R.id.tvMyHeader);
         this.tvLocate = (TextView) findViewById(R.id.tvLocate);
         this.cities = Prefs.get(this).getCities();
+        // 预热本地城市库：392 条解析挪到页面打开时，首次输入零等待
+        CityDB.preload();
         findViewById(R.id.btnBack).setOnClickListener(new View.OnClickListener() { // from class: com.lumina.weather.CityActivity.1
             @Override // android.view.View.OnClickListener
             public void onClick(View view) {
@@ -142,19 +144,22 @@ public class CityActivity extends Activity {
 
             @Override // android.text.TextWatcher
             public void afterTextChanged(Editable editable) {
-                if (CityActivity.this.pendingSearch != null) {
-                    CityActivity.this.debounce.removeCallbacks(CityActivity.this.pendingSearch);
-                }
                 final String strTrim = editable.toString().trim();
+                // 空输入：取消一切待执行任务，直接回到「我的城市」
                 if (strTrim.isEmpty()) {
-                    CityActivity.this.ui.post(new Runnable() { // from class: com.lumina.weather.CityActivity.3.1
-                        @Override // java.lang.Runnable
-                        public void run() {
-                            CityActivity.this.showSearch(null);
-                        }
-                    });
+                    CityActivity.this.cancelPendingSearch();
+                    CityActivity.this.showSearch(null);
                     return;
                 }
+                // 本地库微秒级，立即检索即时反馈；命中即取消网络防抖，不让旧网络结果覆盖
+                final ArrayList<Models.City> local = CityDB.search(strTrim);
+                if (!local.isEmpty()) {
+                    CityActivity.this.cancelPendingSearch();
+                    CityActivity.this.showSearch(local);
+                    return;
+                }
+                // 本地无结果 → 400ms 防抖后走网络兜底（区县/乡镇/国外地名）
+                CityActivity.this.cancelPendingSearch();
                 CityActivity.this.pendingSearch = new Runnable() { // from class: com.lumina.weather.CityActivity.3.2
                     @Override // java.lang.Runnable
                     public void run() {
@@ -666,14 +671,18 @@ public class CityActivity extends Activity {
         valueAnimator.start();
     }
 
+    /* 取消待执行的网络搜索防抖任务（本地命中或输入清空时用） */
+    private void cancelPendingSearch() {
+        if (this.pendingSearch != null) {
+            this.debounce.removeCallbacks(this.pendingSearch);
+            this.pendingSearch = null;
+        }
+    }
+
     /* JADX INFO: Access modifiers changed from: private */
     public void doSearch(final String str) {
-        // 本地库（地级市/直辖市）先命中就即时返回，纯内存无需线程；搜不到再异步走网络兜底
-        final ArrayList<Models.City> local = CityDB.search(str);
-        if (!local.isEmpty()) {
-            showSearch(local);
-            return;
-        }
+        // 本地库已在 afterTextChanged 即时检索过（微秒级），走到这里说明本地未命中，
+        // 直接异步走网络兜底（区县/乡镇/国外地名）
         new Thread(new Runnable() { // from class: com.lumina.weather.CityActivity.6
             @Override // java.lang.Runnable
             public void run() {

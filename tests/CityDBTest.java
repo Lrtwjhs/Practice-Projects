@@ -17,6 +17,11 @@ public class CityDBTest {
     }
 
     public static void main(String[] a) {
+        // 预热幂等：preload 可重复调用，且不影响后续检索结果
+        CityDB.preload();
+        CityDB.preload();
+        check("上海".equals(firstName(CityDB.search("上海"))), "preload 后检索仍正常");
+
         // 中文：单字「上」前缀命中上海
         check(contains(CityDB.search("上"), "上海"), "搜「上」应命中上海");
         check("上海".equals(firstName(CityDB.search("上海"))), "搜「上海」首条应是上海");

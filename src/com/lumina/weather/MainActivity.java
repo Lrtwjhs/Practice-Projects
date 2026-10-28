@@ -266,9 +266,18 @@ public class MainActivity extends Activity {
         this.cities = Prefs.get(this).getCities();
         if (this.cities.isEmpty()) {
             // 删光全部城市返回：先落空态引导，再自动触发一次定位兜底（与首装一致）。
-            // 不加这句的话，页面会停在「正在定位你的城市…」却没人真正发起定位。
+            // 进 App 时创建的那一轮定位可能还没结束：权限弹窗挂着、3 秒收敛未到、或逆地理
+            // 网络请求仍在进行。此时 locateBusy 仍为 true，直接调 locateHere 会被重入守卫
+            // 吞掉，定位永不重启，主页永久停在「正在定位你的城市…」卡死。先复位上一轮
+            // 定位状态、停掉旧 Locator，再重新发起一次。
             this.index = 0;
             showCity();
+            if (this.locateBusy) {
+                endLocateUi();
+            }
+            if (this.locator != null) {
+                this.locator.stop();
+            }
             locateHere(false);
             return;
         }

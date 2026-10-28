@@ -21,12 +21,14 @@ public class DeepCoverTest {
     static List<City> cities = new ArrayList<>();
     static String currentKey = "";
     static int currentIndex = 0;
+    static boolean bootstrapped = false;
 
     static List<City> getCities() {
         List<City> list = new ArrayList<>(cities);
-        boolean hasNormal = false;
-        for (City c : list) if (!c.located) { hasNormal = true; break; }
-        if (!hasNormal) list.add(new City("北京", false));
+        if (!bootstrapped) {
+            bootstrapped = true;
+            if (list.isEmpty()) list.add(new City("北京", false));
+        }
         while (manualQuotaUsed(list) > MAX_CITIES - 1) {
             int i2 = -1;
             for (int i3 = list.size() - 1; i3 >= 0; i3--) if (!list.get(i3).located) { i2 = i3; break; }
@@ -199,6 +201,7 @@ public class DeepCoverTest {
     /* ---------- 场景构造 ---------- */
     static void setup(int n, boolean hasLoc) {
         cities = new ArrayList<>();
+        bootstrapped = true;   // 已初始化用户：getCities 只做名额收敛，不补北京
         if (hasLoc && n > 0) { cities.add(new City("定位城", true)); }
         for (int k = (hasLoc && n > 0 ? 1 : 0); k < n; k++) cities.add(new City("城" + k, false));
         currentKey = cities.isEmpty() ? "" : cities.get(0).key();
@@ -277,12 +280,13 @@ public class DeepCoverTest {
             for (int hasLoc = 0; hasLoc < 2; hasLoc++) {
                 for (int dup = 0; dup < 2; dup++) {
                     setup(n, hasLoc == 1);
-                    City add = dup == 1 && !cities.isEmpty()
+                    boolean addIsDup = dup == 1 && !cities.isEmpty();
+                    City add = addIsDup
                             ? new City(cities.get(cities.size() - 1).name, false)
                             : new City("新城", false);
                     String keyBefore = currentKey;
                     int sizeBefore = cities.size();
-                    boolean shouldAdd = manualQuotaUsed(cities) < 9 && dup == 0;
+                    boolean shouldAdd = manualQuotaUsed(cities) < 9 && !addIsDup;
                     addCity(add);
                     cases++;
                     String tag = "[添加 n=" + n + " loc=" + hasLoc + " dup=" + dup + "]";

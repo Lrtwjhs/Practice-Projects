@@ -631,15 +631,18 @@ public class Unit100Test {
             eq("补的是北京", "北京", list.get(0).name);
             eq("补的北京是普通城（可删可拖）", false, list.get(0).located);
 
-            // 只有定位城：仍要补北京
+            // 删光全部：bootstrapped 已置位，不再补北京（北京只在首装空时补一次）
+            p.saveCities(new ArrayList<Models.City>());
+            eq("删光后不复活北京", 0, p.getCities().size());
+
+            // 只有定位城：删光手动城后剩定位城一行，不再补北京
             p = freshPrefs();
             ArrayList<Models.City> onlyLoc = new ArrayList<>();
             onlyLoc.add(city("杭州", "浙江省", "中国", 30.27, 120.15, true));
             p.saveCities(onlyLoc);
             List<Models.City> got = p.getCities();
-            eq("只有定位城时补北京，共 2 个", 2, got.size());
+            eq("只有定位城时不补北京，共 1 个", 1, got.size());
             eq("定位城仍在首位", true, got.get(0).located);
-            eq("北京在后面", "北京", got.get(1).name);
 
             // 1 定位 + 9 普通：正好满额，不得被裁
             p = freshPrefs();

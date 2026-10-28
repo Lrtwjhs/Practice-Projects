@@ -73,18 +73,16 @@ public class Prefs {
             changed = true;
         }
 
-        // 定位城与普通城用 located 标识彻底分开，两套规则互不干扰：
-        // 普通城最多 9 个，一个都没有时补北京垫底；北京此后就是普通城，可删可拖
-        boolean hasNormal = false;
-        for (int i = 0; i < arrayList.size(); i++) {
-            if (!arrayList.get(i).located) {
-                hasNormal = true;
-                break;
+        // 北京只在「首次初始化且城市全空」时补一次，用持久化标志 bootstrapped 区分
+        // 「首装空」与「删光后空」：删光/只剩定位城时列表读回来为空，若没有标志就会
+        // 被误当成首装又补一个北京，用户永远删不掉。升级安装时 cities 已有数据，
+        // 首次读标志虽未置位但列表非空，同样不补。
+        if (!this.sp.getBoolean("bootstrapped", false)) {
+            this.sp.edit().putBoolean("bootstrapped", true).apply();
+            if (arrayList.isEmpty()) {
+                arrayList.add(defaultCity());
+                changed = true;
             }
-        }
-        if (!hasNormal) {
-            arrayList.add(defaultCity());
-            changed = true;
         }
         // 普通城超出 9 个按名额收敛（老版本按总数算上限，可能存下 10 个），
         // 定位城不受影响——它只与前一个定位城竞争

@@ -322,7 +322,6 @@ public class Unit200Test {
                     if (manual > 9) { quotaOk = false; if (firstBad.isEmpty()) firstBad = "普通城 " + manual; }
                     if (located > 1) { locatedOk = false; if (firstBad.isEmpty()) firstBad = "定位城 " + located; }
                     if (cities.size() > Prefs.MAX_CITIES) { sizeOk = false; if (firstBad.isEmpty()) firstBad = "总数 " + cities.size(); }
-                    if (manual == 0) { quotaOk = false; if (firstBad.isEmpty()) firstBad = "普通城被清零"; }
                 }
             } catch (Exception e) {
                 noCrash = false;
@@ -330,7 +329,7 @@ public class Unit200Test {
             }
         }
         check("随机增删挪后不崩溃" + (noCrash ? "" : "，" + firstBad), noCrash);
-        check("普通城恒在 1~9 之间" + (quotaOk ? "" : "，" + firstBad), quotaOk);
+        check("普通城恒在 0~9 之间" + (quotaOk ? "" : "，" + firstBad), quotaOk);
         check("定位城最多 1 个" + (locatedOk ? "" : "，" + firstBad), locatedOk);
         check("总数不超 MAX_CITIES" + (sizeOk ? "" : "，" + firstBad), sizeOk);
         check("列表内 key 不重复", uniqueOk);

@@ -307,7 +307,7 @@ public class Unit300Test {
         eq("收敛后定位城仍在首位", true, trimmed.get(0).located);
         eq("收敛后普通城 9 个", 9, Prefs.manualQuotaUsed(trimmed));
 
-        // 只有定位城：必须补北京
+        // 只有定位城：删光手动城后剩定位城一行，不再补北京
         resetPrefs();
         Prefs p2 = Prefs.get(new Context());
         ArrayList<Models.City> onlyLoc = new ArrayList<>();
@@ -316,8 +316,8 @@ public class Unit300Test {
         onlyLoc.add(l2);
         p2.saveCities(onlyLoc);
         ArrayList<Models.City> back = p2.getCities();
-        eq("只有定位城时补一个普通城", 2, back.size());
-        eq("补的是北京", "北京", back.get(1).name);
+        eq("只有定位城时不补北京，共 1 个", 1, back.size());
+        eq("定位城仍在首位", true, back.get(0).located);
 
         // 空列表也要补北京
         resetPrefs();

@@ -16,9 +16,10 @@ public class CityFlowTest {
 
     static List<City> getCities() {
         List<City> list = new ArrayList<>(cities);
-        boolean hasNormal = false;
-        for (City c : list) if (!c.located) { hasNormal = true; break; }
-        if (!hasNormal) list.add(new City("北京", false));
+        if (!bootstrapped) {
+            bootstrapped = true;
+            if (list.isEmpty()) list.add(new City("北京", false));
+        }
         if (list.size() > MAX_CITIES) list = new ArrayList<>(list.subList(0, MAX_CITIES));
         cities = list; return list;
     }
@@ -181,13 +182,13 @@ public class CityFlowTest {
         addCity(new City("第10个", false));
         check(cities.size() == before, "D2 第 10 个手动应被拒");
 
-        /* 场景 E：删光（规则：普通城位空就补北京，无定位城仍显示定位中） */
+        /* 场景 E：删光（规则：北京只在首装补，删光后不复活，无定位城回空态定位） */
         System.out.println("[E] 删光");
         reset(true);
         getCities();
         cities.clear();
         getCities();
-        check(cities.size() == 1 && cities.get(0).name.equals("北京"), "E1 普通城位空应补北京，实际 " + cities);
+        check(cities.isEmpty(), "E1 删光后不补北京，实际 " + cities);
         currentKey = ""; currentIndex = 0; index = 0;
         boolean hasLoc = false;
         for (int i = 0; i < cities.size(); i++) if (cities.get(i).located) { index = i; hasLoc = true; break; }

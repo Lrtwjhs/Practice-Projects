@@ -15,9 +15,10 @@ public class UpgradeTest {
 
     static List<City> getCities() {
         List<City> list = new ArrayList<>(cities);
-        boolean hasNormal = false;
-        for (City c : list) if (!c.located) { hasNormal = true; break; }
-        if (!hasNormal) list.add(new City("北京", false));
+        if (!bootstrapped) {
+            bootstrapped = true;
+            if (list.isEmpty()) list.add(new City("北京", false));
+        }
         if (list.size() > MAX) list = new ArrayList<>(list.subList(0, MAX));
         cities = list;
         return list;
@@ -77,14 +78,14 @@ public class UpgradeTest {
         check(cities.get(0).located, "2e 定位城没被截断掉");
         System.out.println("   （挤掉的是最后一个手动城 " + last + "，总数维持 " + MAX + "）");
 
-        /* 3. 只剩定位城、普通城位为空 → 补北京（规则：普通城位空就填） */
+        /* 3. 只剩定位城、普通城位为空 → 不补北京（规则：北京只在首装补） */
         System.out.println("[3] 只剩定位城");
         cities = new ArrayList<>(); bootstrapped = true; currentKey = ""; currentIndex = 0;
         getCities();
         applyLocated(new City("深圳", true), false);
         getCities();
-        check(cities.size() == 2 && cities.get(0).located && cities.get(1).name.equals("北京"),
-                "3a 普通城位空应补北京，实际 " + cities);
+        check(cities.size() == 1 && cities.get(0).located && "深圳".equals(cities.get(0).name),
+                "3a 只剩定位城不补北京，实际 " + cities);
 
         /* 4. 真首装：空 → 补北京 → 定位第一北京第二 */
         System.out.println("[4] 真首装");

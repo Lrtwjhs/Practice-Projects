@@ -265,8 +265,11 @@ public class MainActivity extends Activity {
         String strOldKey = (i3 >= 0 && i3 < this.cities.size()) ? this.cities.get(i3).key() : null;
         this.cities = Prefs.get(this).getCities();
         if (this.cities.isEmpty()) {
+            // 删光全部城市返回：先落空态引导，再自动触发一次定位兜底（与首装一致）。
+            // 不加这句的话，页面会停在「正在定位你的城市…」却没人真正发起定位。
             this.index = 0;
             showCity();
+            locateHere(false);
             return;
         }
         int iResolveIndex = Prefs.get(this).resolveIndex(this.cities);

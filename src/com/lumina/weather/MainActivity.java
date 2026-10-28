@@ -1,5 +1,6 @@
 package com.lumina.weather;
 
+import android.animation.ArgbEvaluator;
 import android.animation.ObjectAnimator;
 import android.animation.PropertyValuesHolder;
 import android.animation.ValueAnimator;
@@ -51,6 +52,10 @@ public class MainActivity extends Activity {
     private static final long FULL_MS = 1800000;
     private static final int REQ_CITY = 1001;
     private static final long TICK_MS = 21000;
+    /* 定位成功的「已定位到 XX」在顶栏停留多久，之后落回真实城名 */
+    private static final long LOCATE_BANNER_MS = 1800L;
+    /* 顶栏横幅的兜底色（夜间深蓝），收到天气后按天空顶部色渐变过去 */
+    private static final int HEADER_TINT_DEFAULT = Color.rgb(15, 26, 46);
     private static final String[] WEEK_NAMES = {"周日", "周一", "周二", "周三", "周四", "周五", "周六"};
     private ImageView btnRefresh;
     private ArrayList<Models.City> cities;
@@ -67,7 +72,12 @@ public class MainActivity extends Activity {
     private SunPathView sunPath;
     private Locator locator;
     private View headerBar;
-    private final ColorDrawable headerBg = new ColorDrawable(Color.rgb(15, 26, 46));
+    private final ColorDrawable headerBg = new ColorDrawable(HEADER_TINT_DEFAULT);
+    /* 顶栏横幅当前的天气色：换天气时按 600ms 渐变过去，与 SkyView 的换色同节奏 */
+    private int headerTint = HEADER_TINT_DEFAULT;
+    private ValueAnimator headerTintAnim;
+    /* 定位成功后的顶栏文案「已定位到 XX」；非空期间接管城市名，数据刷新不得覆盖 */
+    private String locateBanner;
     private TextView tvAqi;
     private TextView tvCity;
     private TextView tvCond;
@@ -118,6 +128,21 @@ public class MainActivity extends Activity {
         public void run() {
             MainActivity.this.tick();
             MainActivity.this.ui.postDelayed(this, MainActivity.TICK_MS);
+        }
+    };
+    /* 「已定位到 XX」停留结束：落回当前真实城名 */
+    private final Runnable clearLocateBanner = new Runnable() {
+        @Override // java.lang.Runnable
+        public void run() {
+            MainActivity.this.locateBanner = null;
+            if (MainActivity.this.tvCity == null) {
+                return;
+            }
+            MainActivity.this.tvCity.animate().cancel();
+            MainActivity.this.tvCity.setAlpha(1.0f);
+            MainActivity.this.tvCity.setScaleX(1.0f);
+            MainActivity.this.tvCity.setScaleY(1.0f);
+            MainActivity.this.tvCity.setText(MainActivity.this.currentCityName());
         }
     };
 
@@ -283,6 +308,10 @@ public class MainActivity extends Activity {
         if (this.breatheAnim != null) {
             this.breatheAnim.cancel();
         }
+        if (this.headerTintAnim != null) {
+            this.headerTintAnim.cancel();
+        }
+        this.ui.removeCallbacks(this.clearLocateBanner);
         this.ui.removeCallbacks(this.ticker);
         super.onDestroy();
     }
@@ -381,7 +410,10 @@ public class MainActivity extends Activity {
             this.placeholder = true;
             this.lastBundle = null;
             this.lastFull = 0L;
-            this.tvCity.setText(displayName(city));
+            // 「已定位到 XX」正在顶栏停留时不要被占位文案盖掉
+            if (this.locateBanner == null) {
+                this.tvCity.setText(displayName(city));
+            }
             this.ivLocated.setVisibility(city.located ? 0 : 8);
             this.tvTemp.setText("--°");
             this.tvCond.setText("正在获取天气…");
@@ -413,7 +445,7 @@ public class MainActivity extends Activity {
         this.placeholder = true;
         this.lastBundle = null;
         this.lastFull = 0L;
-        this.tvCity.setText("定位中");
+        this.tvCity.setText("定位中…");
         this.ivLocated.setVisibility(0);
         this.ivLocated.setAlpha(0.9f);
         this.tvTemp.setText("--°");
@@ -489,8 +521,75 @@ public class MainActivity extends Activity {
     /* 定位前显示的城市名，失败时用来还原「定位中…」 */
     private String locateNameBefore;
 
-    /** 定位失败后还原顶部城市名（成功时由 showCity 自己覆盖，无需调用） */
+    /** 顶栏此刻应显示的城市名：优先用已渲染的数据，其次用列表里的城市 */
+    private String currentCityName() {
+        if (this.lastBundle != null && this.lastBundle.city != null) {
+            return displayName(this.lastBundle.city);
+        }
+        if (this.cities != null && !this.cities.isEmpty() && this.index >= 0 && this.index < this.cities.size()) {
+            return displayName(this.cities.get(this.index));
+        }
+        return "--";
+    }
+
+    /**
+     * 定位中的顶栏文案：全程常驻「定位中…」，有精度就附在后面。
+     * 原先 onProgress 是空实现，点下定位瞬间写过一次「定位中…」就再没下文，
+     * 反查地名那几秒看起来像卡住了；城市页一直是逐条落进度，这里补齐同一套。
+     */
+    private void showLocatingText(String str) {
+        if (this.tvCity == null) {
+            return;
+        }
+        String text = "定位中…";
+        if (str != null && str.startsWith("定位中") && str.contains("精度")) {
+            text = str;
+        }
+        this.tvCity.animate().cancel();
+        this.tvCity.setAlpha(1.0f);
+        this.tvCity.setScaleX(1.0f);
+        this.tvCity.setScaleY(1.0f);
+        this.tvCity.setText(text);
+    }
+
+    /**
+     * 定位成功的即时反馈：顶栏在「定位中…」之后接一句「已定位到 XX」，停留 1.8 秒再落回城名。
+     * 原先只有一句 toast，而「静默保位」那条路径连 toast 都没有，顶部就一直挂着「定位中…」，
+     * 看起来像定位没成功。与城市页定位行「定位中… → 已定位到 XX」是同一套说法。
+     */
+    private void showLocatedBanner(Models.City city) {
+        if (city == null || this.tvCity == null) {
+            return;
+        }
+        this.locateNameBefore = null;
+        this.locateBanner = displayName(city);
+        this.tvCity.animate().cancel();
+        this.tvCity.setText("已定位到 " + this.locateBanner);
+        this.tvCity.setAlpha(0.0f);
+        if (this.tvCity.getWidth() > 0) {
+            this.tvCity.setPivotX(this.tvCity.getWidth() / 2.0f);
+            this.tvCity.setPivotY(this.tvCity.getHeight() / 2.0f);
+        }
+        this.tvCity.setScaleX(1.0f);
+        this.tvCity.setScaleY(1.0f);
+        this.tvCity.animate().alpha(1.0f).scaleX(1.06f).scaleY(1.06f)
+                .setDuration(160L).setInterpolator(new DecelerateInterpolator())
+                .withEndAction(new Runnable() {
+                    @Override // java.lang.Runnable
+                    public void run() {
+                        MainActivity.this.tvCity.animate().scaleX(1.0f).scaleY(1.0f)
+                                .setDuration(180L).setInterpolator(new DecelerateInterpolator()).start();
+                    }
+                }).start();
+        this.ui.removeCallbacks(this.clearLocateBanner);
+        this.ui.postDelayed(this.clearLocateBanner, LOCATE_BANNER_MS);
+    }
+
+    /** 定位失败后还原顶部城市名（成功时由 showCity / 已定位提示自己覆盖，无需调用） */
     private void restoreCityName() {
+        if (this.locateBanner != null) {
+            return;
+        }
         if (this.locateNameBefore != null && !this.locateNameBefore.isEmpty()) {
             this.tvCity.setText(this.locateNameBefore);
         } else if (this.cities != null && !this.cities.isEmpty() && this.index >= 0 && this.index < this.cities.size()) {
@@ -526,6 +625,8 @@ public class MainActivity extends Activity {
             this.locator = new Locator(this, new Locator.Callback() { // from class: com.lumina.weather.MainActivity.9
                 @Override // com.lumina.weather.util.Locator.Callback
                 public void onProgress(String str) {
+                    // 进度常驻在顶栏（含精度、解析地名），与城市页定位行一致，不再一闪而过
+                    MainActivity.this.showLocatingText(str);
                 }
 
                 @Override // com.lumina.weather.util.Locator.Callback
@@ -549,14 +650,15 @@ public class MainActivity extends Activity {
                 }
             });
         }
-        // 点下定位先给反馈：顶部城市行直接写「定位中…」（页面内常驻，不会一闪而过），
-        // 再补一句 toast。反查地名在网络不顺时要等几秒，只有转圈和脉动太隐蔽
+        // 点下定位先给反馈：顶栏直接写「定位中…」，之后由 onProgress 持续刷新，
+        // 图标同时呼吸脉动。反查地名在网络不顺时要等几秒，只有转圈和脉动太隐蔽
+        this.locateBanner = null;
+        this.ui.removeCallbacks(this.clearLocateBanner);
         this.locateNameBefore = this.tvCity.getText().toString();
-        this.tvCity.setText("定位中…");
+        showLocatingText("定位中…");
         this.locateBusy = true;
         beginSpin();
         startBreathe();
-        toast("正在定位…");
         this.locator.start();
     }
 
@@ -644,8 +746,14 @@ public class MainActivity extends Activity {
             if (cityOld != null && !cityOld.key().equals(city.key()) && prefs.getCurrentKey().equals(cityOld.key())) {
                 prefs.setCurrentKey(city.key());
             }
-            if (this.index == 0 && cityOld != null && this.lastBundle != null && this.lastBundle.city != null && this.lastBundle.city.key().equals(cityOld.key())) {
+            boolean onLocatedPage = this.index == 0 && this.cities.get(0).located;
+            if (onLocatedPage && cityOld != null && this.lastBundle != null && this.lastBundle.city != null && this.lastBundle.city.key().equals(cityOld.key())) {
                 showCity();
+            }
+            // 正在看的就是定位城：即便不抢页也要把「已定位到 XX」说出来。
+            // 这条路径原先直接 return，既不回填城名也不给任何反馈，顶栏就永远停在「定位中…」
+            if (onLocatedPage) {
+                showLocatedBanner(city);
             }
             return;
         }
@@ -668,31 +776,38 @@ public class MainActivity extends Activity {
         this.suppressFadeIn = true;
         showCity();
         this.suppressFadeIn = false;
-        if (manual || cityOld == null) {
-            if (cityOld == null || !cityOld.key().equals(city.key())) {
-                pulseCityName();
-            }
-            toast("已定位到 " + displayName(city));
-        }
+        // 反馈统一交给顶栏「已定位到 XX」（带一次轻点放大），不再额外弹 toast：
+        // 同一句话在顶栏和屏幕底部各说一遍，看起来像两个提示在抢注意力
+        showLocatedBanner(city);
     }
 
     /**
-     * 定位换城时城市名轻点一下（1 → 1.06 → 1）。
-     * 原先靠整页压暗到 35% 再亮起来做反馈，全屏无指向，深色底上像屏幕闪了一下；
-     * 收到城市名上之后指向明确，也和 AQI 胶囊那套缩放是同一套语言。
+     * 顶栏横幅底色跟着天气走。原先写死 #0F1A2E，晴天雨天都是同一块深蓝，与背后整屏天空割裂；
+     * 现在取天空顶部色压暗一档，换天气时 600ms 渐变过去（与 SkyView 的换色同节奏）。
      */
-    private void pulseCityName() {
-        this.tvCity.animate().cancel();
-        this.tvCity.setPivotX(this.tvCity.getWidth() / 2.0f);
-        this.tvCity.setPivotY(this.tvCity.getHeight() / 2.0f);
-        this.tvCity.setScaleX(1.0f);
-        this.tvCity.setScaleY(1.0f);
-        this.tvCity.animate().scaleX(1.06f).scaleY(1.06f).setDuration(120L).setInterpolator(new DecelerateInterpolator()).withEndAction(new Runnable() { // from class: com.lumina.weather.MainActivity.10
-            @Override // java.lang.Runnable
-            public void run() {
-                MainActivity.this.tvCity.animate().scaleX(1.0f).scaleY(1.0f).setDuration(180L).setInterpolator(new DecelerateInterpolator()).start();
+    private void tintHeader(int iType, boolean zDay) {
+        final int target = SkyView.bannerColor(iType, zDay);
+        if (target == this.headerTint) {
+            return;
+        }
+        if (this.headerTintAnim != null) {
+            this.headerTintAnim.cancel();
+            this.headerBg.setColor(this.headerTint);
+        }
+        final int from = this.headerTint;
+        this.headerTint = target;
+        final ArgbEvaluator argbEvaluator = new ArgbEvaluator();
+        ValueAnimator valueAnimatorOfFloat = ValueAnimator.ofFloat(0.0f, 1.0f);
+        valueAnimatorOfFloat.setDuration(600L);
+        valueAnimatorOfFloat.setInterpolator(new DecelerateInterpolator());
+        valueAnimatorOfFloat.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.lumina.weather.MainActivity.13
+            @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+            public void onAnimationUpdate(ValueAnimator valueAnimator) {
+                MainActivity.this.headerBg.setColor(((Integer) argbEvaluator.evaluate(valueAnimator.getAnimatedFraction(), Integer.valueOf(from), Integer.valueOf(target))).intValue());
             }
-        }).start();
+        });
+        this.headerTintAnim = valueAnimatorOfFloat;
+        valueAnimatorOfFloat.start();
     }
 
     @Override // android.app.Activity
@@ -908,7 +1023,12 @@ public class MainActivity extends Activity {
         if (this.sky != null) {
             this.sky.setWeather(iType, current.isDay);
         }
-        this.tvCity.setText(displayName(bundle.city));
+        // 顶栏横幅与天空同色系，随天气/昼夜一起变
+        tintHeader(iType, current.isDay);
+        // 「已定位到 XX」停留期间不回填城名，否则一闪就被数据盖掉
+        if (this.locateBanner == null) {
+            this.tvCity.setText(displayName(bundle.city));
+        }
         this.ivLocated.setVisibility(bundle.city.located ? 0 : 8);
         this.tvTemp.setText(Math.round(current.temp) + "°");
         String str = "";

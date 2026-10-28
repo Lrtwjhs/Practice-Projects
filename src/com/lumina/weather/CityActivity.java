@@ -9,6 +9,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
@@ -49,18 +50,31 @@ public class CityActivity extends Activity {
     private boolean removing = false;
     /* 长按拖动排序：定位城固定在首位，其余行可拖动，松手保存 */
     private boolean dragging = false;
+    /* 松手落位动画进行中：此间不再接受长按/触摸，避免二次进入拖动 */
+    private boolean dropping = false;
     private View dragView;
     private int dragIndex = -1;
     /* 松手时落位目标（手指所指向的行），拖动全程只记不改，松手才真正重排 */
     private int dragTarget = -1;
-    private float dragStartY;
     private float rowDownY;
     /* 按下时手指到行中心的距离。拖动中「手指位置 + 此偏移」即行中心，判定不再逐格滞后 */
     private float dragGrabOffset;
+    /* 拖动起点：按下时的手指 Y 与当时的滚动位置。位移按「手指位移 + 滚动差」算绝对量，
+       逐帧累加会因为滚动来回而漂移，行会越拖越偏 */
+    private float dragDownRawY;
+    private int dragScroll0;
     /* 相邻两行的间距（行高 + 外边距）。让位时其他行按它整体平移一格 */
     private int rowStep;
-    /* 边缘自动滚动的上次触发时刻，用于节流 */
-    private long lastEdgeScrollMs;
+    /* 每一行让位动画的目标位移：只有目标变了才重新起动画。
+       原先逐 move 重启 120ms 动画，行会一直"追不上"目标，看着发黏 */
+    private float[] shiftTargets;
+    /* 内容区自动滚动：-1 上 / 1 下 / 0 停，逐帧推进代替 60ms 一次的 scrollBy 跳步 */
+    private int edgeDir;
+    private boolean edgeRunning;
+    private int edgeDepth;
+    private float lastRawY;
+    /* 复用的取坐标数组，拖动中每帧都要用，避免频繁分配 */
+    private final int[] tmpLoc = new int[2];
 
     /** 拖动中的行跟手；未拖动时按下只做记录，事件放行给长按与点击 */
     private final View.OnTouchListener rowTouch = new View.OnTouchListener() { // from class: com.lumina.weather.CityActivity.6
@@ -71,8 +85,7 @@ public class CityActivity extends Activity {
                     CityActivity.this.rowDownY = motionEvent.getRawY();
                 }
                 return false;
-            }
-            int actionMasked = motionEvent.getActionMasked();
+            }            int actionMasked = motionEvent.getActionMasked();
             if (actionMasked == MotionEvent.ACTION_MOVE) {
                 CityActivity.this.onDragMove(motionEvent.getRawY());
                 return true;
@@ -144,23 +157,12 @@ public class CityActivity extends Activity {
                 CityActivity.this.debounce.postDelayed(CityActivity.this.pendingSearch, 400L);
             }
         });
-        if (this.cityScroll != null) {
-            this.cityScroll.setOnScrollChangeListener(new View.OnScrollChangeListener() { // from class: com.lumina.weather.CityActivity.8
-                @Override // android.view.View.OnScrollChangeListener
-                public void onScrollChange(View view, int i, int i2, int i3, int i4) {
-                    // 拖动中内容滚了多少，跟手基准就补回多少，行保持在手指下方
-                    if (CityActivity.this.dragging) {
-                        CityActivity.this.dragStartY -= i4;
-                    }
-                }
-            });
-        }
         renderCities();
     }
 
     private void renderCities() {
-        if (this.dragging) {
-            // 拖动中被外部重建（如定位回调）：先静默收手，别让后续操作落在已失效的行上
+        if (this.dragging || this.dropping) {
+            // 拖动中/落位动画中被外部重建（如定位回调）：先静默收手，别让后续操作落在已失效的行上
             cancelDragQuiet();
         }
         this.cityList.removeAllViews();
@@ -207,7 +209,7 @@ public class CityActivity extends Activity {
      * 长按进入拖动。定位城市在首位时固定不动，其余行可拖动，松手保存。
      */
     private void startDrag(View view) {
-        if (this.dragging || this.removing) {
+        if (this.dragging || this.removing || this.dropping) {
             return;
         }
         int indexOfChild = this.cityList.indexOfChild(view);
@@ -222,8 +224,13 @@ public class CityActivity extends Activity {
         this.dragView = view;
         this.dragIndex = indexOfChild;
         this.dragTarget = indexOfChild;
-        this.dragStartY = this.rowDownY;
-        this.lastEdgeScrollMs = 0L;
+        this.dragDownRawY = this.rowDownY;
+        this.lastRawY = this.rowDownY;
+        this.dragScroll0 = this.cityScroll == null ? 0 : this.cityScroll.getScrollY();
+        this.edgeDir = 0;
+        this.edgeDepth = 0;
+        // 长按成功的触感反馈：手指贴在屏幕上时，视觉变化要慢半拍，震动先给"拿起来了"的确认
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         // 抬高 Z 轴：LinearLayout 里后添加的兄弟会盖住先添加的，往下拖时行会被下方行压在
         // 底下。抬 Z 后它由 ViewGroup 排到最上层绘制，拖动中是唯一浮起的元素（排他性）。
         // 不用 bringToFront——那会打乱子视图顺序，而子视图顺序必须与 cities 一一对应
@@ -240,6 +247,18 @@ public class CityActivity extends Activity {
         if (this.rowStep <= 0) {
             this.rowStep = view.getHeight() > 0 ? view.getHeight() : 1;
         }
+        // 让位目标初始全 0：拖动开始时先清掉上一轮可能残留的平移动画
+        this.shiftTargets = new float[this.cityList.getChildCount()];
+        for (int k = 0; k < this.cityList.getChildCount(); k++) {
+            View row = this.cityList.getChildAt(k);
+            if (row == null) {
+                continue;
+            }
+            row.animate().cancel();
+            if (row != view) {
+                row.setTranslationY(0.0f);
+            }
+        }
         int[] iArr = new int[2];
         view.getLocationOnScreen(iArr);
         this.dragGrabOffset = (iArr[1] + (view.getHeight() / 2)) - this.rowDownY;
@@ -249,14 +268,22 @@ public class CityActivity extends Activity {
     }
 
     private void onDragMove(float rawY) {
+        this.lastRawY = rawY;
+        updateDrag(rawY);
+        updateEdge(rawY);
+    }
+
+    /** 跟手位移 + 落位目标判定 + 其余行让位 */
+    private void updateDrag(float rawY) {
         if (this.dragView == null || this.cityList.indexOfChild(this.dragView) < 0) {
             // 列表被重建过（定位回调、搜索等），拖动目标已不在树上，立即收手
             endDrag();
             return;
         }
-        // 跟手位移，并钳制在可到达范围内：定位城固定首位时不能拖到它上面去
+        int scrollY = this.cityScroll == null ? 0 : this.cityScroll.getScrollY();
+        // 绝对量计算：手指位移 + 期间内容滚动的补偿。逐帧累加会漂，滚出去再滚回来就错位
+        float f = (rawY - this.dragDownRawY) + (scrollY - this.dragScroll0);
         int first = this.cities.get(0).located ? 1 : 0;
-        float f = rawY - this.dragStartY;
         View firstRow = this.cityList.getChildAt(first);
         View lastRow = this.cityList.getChildAt(this.cityList.getChildCount() - 1);
         if (firstRow != null && lastRow != null) {
@@ -267,9 +294,8 @@ public class CityActivity extends Activity {
         this.dragView.setTranslationY(f);
         // 手指直接映射目标行：手指（加固定抓握偏移）落到哪行的区间内就指向哪行。
         // 判定用「让位后」的位置（getTop + 当前让位偏移），避免与视觉脱节
-        int[] iArr = new int[2];
-        this.cityList.getLocationOnScreen(iArr);
-        int dragCenter = (((int) (rawY + this.dragGrabOffset)) - iArr[1]);
+        this.cityList.getLocationOnScreen(this.tmpLoc);
+        int dragCenter = (((int) (rawY + this.dragGrabOffset)) - this.tmpLoc[1]);
         int i = this.dragIndex;
         for (int i2 = first; i2 < this.cityList.getChildCount(); i2++) {
             if (i2 == this.dragIndex) {
@@ -289,28 +315,57 @@ public class CityActivity extends Activity {
         this.dragTarget = i;
         // 其余行实时让位：被拖行让开的位置由它们平移补上（纯 translation，不重建）
         applyShift(this.dragIndex, i);
-        // 手指贴近上下边缘时列表自动滚动，滚动量由监听器补回基准，行保持贴手。
-        // 按进入边缘的深度定速度并做 60ms 节流：原先每个 move 事件都 smoothScrollBy，
-        // 手指停在边缘会被连续叠加，一路滚到底停不下来
-        ScrollView scrollView = this.cityScroll;
-        if (scrollView != null) {
-            scrollView.getLocationOnScreen(iArr);
-            int edge = 140;
-            int topEdge = iArr[1] + edge;
-            int bottomEdge = (iArr[1] + scrollView.getHeight()) - edge;
-            int dy = 0;
-            if (rawY < topEdge) {
-                dy = -(((int) (topEdge - rawY)) / 6) - 4;
-            } else if (rawY > bottomEdge) {
-                dy = (((int) (rawY - bottomEdge)) / 6) + 4;
-            }
-            long now = System.currentTimeMillis();
-            if (dy != 0 && now - this.lastEdgeScrollMs >= 60) {
-                this.lastEdgeScrollMs = now;
-                scrollView.scrollBy(0, Math.max(-24, Math.min(24, dy)));
-            }
+    }
+
+    /**
+     * 手指贴近上下边缘时继续滚动列表。深度决定速度（每帧 3~14px，约 180~840px/s），
+     * 由动画帧回调逐帧推进；原先 60ms 一次 scrollBy(24) 是跳步，边缘滚动看着一顿一顿。
+     */
+    private void updateEdge(float rawY) {
+        if (this.cityScroll == null || this.dragView == null) {
+            return;
+        }
+        this.cityScroll.getLocationOnScreen(this.tmpLoc);
+        int edge = 140;
+        int topEdge = this.tmpLoc[1] + edge;
+        int bottomEdge = (this.tmpLoc[1] + this.cityScroll.getHeight()) - edge;
+        if (rawY < topEdge) {
+            this.edgeDir = -1;
+            this.edgeDepth = (int) (topEdge - rawY);
+        } else if (rawY > bottomEdge) {
+            this.edgeDir = 1;
+            this.edgeDepth = (int) (rawY - bottomEdge);
+        } else {
+            this.edgeDir = 0;
+        }
+        if (this.edgeDir != 0 && !this.edgeRunning) {
+            this.edgeRunning = true;
+            // 挂在滚动容器上按帧回调：跟 Choreographer 同拍，滚动才是连续的
+            this.cityScroll.postOnAnimation(this.edgeScrollTick);
         }
     }
+
+    private final Runnable edgeScrollTick = new Runnable() {
+        @Override // java.lang.Runnable
+        public void run() {
+            if (!CityActivity.this.dragging || CityActivity.this.edgeDir == 0 || CityActivity.this.cityScroll == null) {
+                CityActivity.this.edgeRunning = false;
+                return;
+            }
+            int step = Math.max(3, Math.min(14, CityActivity.this.edgeDepth / 8));
+            int before = CityActivity.this.cityScroll.getScrollY();
+            CityActivity.this.cityScroll.scrollBy(0, CityActivity.this.edgeDir * step);
+            if (CityActivity.this.cityScroll.getScrollY() == before) {
+                // 已经滚到顶/底，再滚也没有变化：停下，避免空转占着帧回调
+                CityActivity.this.edgeDir = 0;
+                CityActivity.this.edgeRunning = false;
+                return;
+            }
+            // 滚动后行要高跟手，重新按当前滚动位置算一次位移与目标
+            CityActivity.this.updateDrag(CityActivity.this.lastRawY);
+            CityActivity.this.cityScroll.postOnAnimation(this);
+        }
+    };
 
     /** 其余行实时让位：被拖行从 from 挪到 to，中间的行整体平移一格让出空位 */
     private void applyShift(int from, int to) {
@@ -327,9 +382,14 @@ public class CityActivity extends Activity {
             } else if (to < from && k >= lo && k < from) {
                 ty = this.rowStep;           // 往上拖：中间行下移让位
             }
-            if (row.getTranslationY() != ty) {
-                row.animate().translationY(ty).setDuration(120L).setInterpolator(new DecelerateInterpolator()).start();
+            if (this.shiftTargets != null && k < this.shiftTargets.length) {
+                if (this.shiftTargets[k] == ty) {
+                    // 目标没变：让正在跑的动画跑完，不要每个 move 事件都重启一次
+                    continue;
+                }
+                this.shiftTargets[k] = ty;
             }
+            row.animate().translationY(ty).setDuration(150L).setInterpolator(new DecelerateInterpolator()).start();
         }
     }
 
@@ -351,64 +411,120 @@ public class CityActivity extends Activity {
     }
 
     private void cancelDragQuiet() {
+        stopEdgeScroll();
         if (this.dragView != null) {
             if (this.dragView.getParent() != null) {
                 this.dragView.getParent().requestDisallowInterceptTouchEvent(false);
             }
+            this.dragView.animate().cancel();
             this.dragView.setTranslationY(0.0f);
             this.dragView.setScaleX(1.0f);
             this.dragView.setScaleY(1.0f);
             this.dragView.setAlpha(1.0f);
         }
         this.dragging = false;
+        this.dropping = false;
         this.dragView = null;
         this.dragIndex = -1;
         this.dragTarget = -1;
+        this.shiftTargets = null;
         // 收手恢复裁剪，被拖行回到列表内正常显示
         this.setDragClip(true);
     }
 
+    /**
+     * 松手：被拖行滑到目标格位，其余行保持已让出的位置，动画结束再提交数据重排。
+     * 原先松手瞬间把所有平移清零再整表重建，画面会先弹回原位再跳到新位，两次跳动；
+     * 现在让位位移与最终布局完全一致，重建那一刻画面不动。
+     */
     private void endDrag() {
+        if (this.dropping) {
+            return;
+        }
         View viewOld = this.dragView;
-        if (viewOld != null && viewOld.getParent() != null) {
+        if (viewOld == null) {
+            cancelDragQuiet();
+            return;
+        }
+        if (viewOld.getParent() == null) {
+            // 行已不在树上（列表被重建过）：按旧索引重排只会错位，静默收手即可
+            cancelDragQuiet();
+            return;
+        }
+        stopEdgeScroll();
+        if (viewOld.getParent() != null) {
             viewOld.getParent().requestDisallowInterceptTouchEvent(false);
         }
-        // 先撤销所有让位平移，再决定落位，避免残留位移跟着重绘一起错位
-        for (int k = 0; k < this.cityList.getChildCount(); k++) {
-            View row = this.cityList.getChildAt(k);
-            if (row != null && row != viewOld) {
-                row.setTranslationY(0.0f);
-            }
-        }
-        if (viewOld != null) {
-            viewOld.setTranslationY(0.0f);
-        }
-        boolean moved = this.dragTarget >= 0 && this.dragIndex >= 0
-                && this.dragTarget != this.dragIndex
-                && this.dragIndex < this.cities.size();
-        // 先把索引存进局部变量再清状态：此前直接在清完状态后用 this.dragTarget（已是 -1）
-        // 去 cities.add(-1)，每次真正换位必崩 IndexOutOfBoundsException
         int from = this.dragIndex;
         int to = this.dragTarget;
-        // 先清状态再重绘，防止 renderCities 里的收手逻辑再次进入 endDrag
+        boolean moved = to >= 0 && from >= 0 && to != from && from < this.cities.size();
+        // 让位中的行直接落到各自目标位（动画可能还在半路），落位期间不再二次移动
+        float[] targets = this.shiftTargets;
+        for (int k = 0; k < this.cityList.getChildCount(); k++) {
+            View row = this.cityList.getChildAt(k);
+            if (row == null || row == viewOld) {
+                continue;
+            }
+            row.animate().cancel();
+            row.setTranslationY(targets != null && k < targets.length ? targets[k] : 0.0f);
+        }
         this.dragging = false;
+        this.dropping = true;
+        final float finalTy = moved ? (to - from) * this.rowStep : 0.0f;
+        final boolean zMoved = moved;
+        // 被拖行滑到目标格位并恢复原尺寸，动画收尾时才真正重排数据
+        viewOld.animate().translationY(finalTy).scaleX(1.0f).scaleY(1.0f).alpha(1.0f)
+                .setDuration(160L).setInterpolator(new DecelerateInterpolator())
+                .withEndAction(new Runnable() { // from class: com.lumina.weather.CityActivity.13
+                    @Override // java.lang.Runnable
+                    public void run() {
+                        commitDrop(zMoved, from, to);
+                    }
+                }).start();
+    }
+
+    private void stopEdgeScroll() {
+        this.edgeDir = 0;
+        this.edgeRunning = false;
+        if (this.cityScroll != null) {
+            this.cityScroll.removeCallbacks(this.edgeScrollTick);
+        }
+        this.ui.removeCallbacks(this.edgeScrollTick);
+    }
+
+    /** 落位动画结束后提交：重排数据并重建（重建出的位置与动画终态一致，不跳帧） */
+    private void commitDrop(boolean moved, int from, int to) {
+        View dragged = this.dragView;
+        if (isFinishing() || isDestroyed() || dragged == null) {
+            return;
+        }
+        this.dropping = false;
         this.dragView = null;
         this.dragIndex = -1;
         this.dragTarget = -1;
+        this.shiftTargets = null;
         if (moved) {
             int size = this.cities.size();
             Models.City cityRemove = this.cities.remove(Math.max(0, Math.min(from, size - 1)));
             this.cities.add(Math.max(0, Math.min(to, this.cities.size())), cityRemove);
-            renderCities();
-        } else if (viewOld != null) {
-            // 原地松手：还原拖动的缩放/透明度
-            viewOld.animate().scaleX(1.0f).scaleY(1.0f).alpha(1.0f).setDuration(120L).setInterpolator(new DecelerateInterpolator()).start();
+        } else {
+            dragged.setTranslationY(0.0f);
+            dragged.setScaleX(1.0f);
+            dragged.setScaleY(1.0f);
+            dragged.setAlpha(1.0f);
         }
-        if (this.cities != null) {
-            Prefs.get(this).saveCities(this.cities);
+        for (int k = 0; k < this.cityList.getChildCount(); k++) {
+            View row = this.cityList.getChildAt(k);
+            if (row != null) {
+                row.animate().cancel();
+                row.setTranslationY(0.0f);
+            }
         }
-        // 收手恢复裁剪链，被拖行回到列表内正常显示
         this.setDragClip(true);
+        if (moved) {
+            renderCities();
+        }
+        Prefs.get(this).saveCities(this.cities);
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -703,6 +819,7 @@ public class CityActivity extends Activity {
 
     @Override // android.app.Activity
     protected void onDestroy() {
+        stopEdgeScroll();
         if (this.locator != null) {
             this.locator.stop();
         }

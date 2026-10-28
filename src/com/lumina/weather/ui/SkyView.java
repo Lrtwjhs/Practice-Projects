@@ -19,6 +19,17 @@ import java.util.Random;
 public class SkyView extends View {
     /* 天空换色比其他动画慢：大面积渐变走快了反而显急 */
     private static final long FADE_MS = 600L;
+    /* 8 类天气 × {日间顶, 日间底, 夜间顶, 夜间底}，整屏天空与顶栏横幅共用同一套色 */
+    private static final int[][] THEMES = {
+            {-14786592, -8467969, -16381146, -14800046},
+            {-13737015, -7355416, -16117712, -14273446},
+            {-12690824, -7362112, -15723233, -13878706},
+            {-10851458, -6311230, -15327960, -12957092},
+            {-13283221, -8611659, -15920097, -14009262},
+            {-13745320, -9993057, -16051680, -14272692},
+            {-11243377, -5256996, -15458768, -12956056},
+            {-14933440, -12694930, -16118494, -14012078}
+    };
 
     private ValueAnimator anim;
     private int botColor;
@@ -165,10 +176,21 @@ public class SkyView extends View {
     }
 
     private void applyTheme() {
-        int[][] iArr = {new int[]{-14786592, -8467969, -16381146, -14800046}, new int[]{-13737015, -7355416, -16117712, -14273446}, new int[]{-12690824, -7362112, -15723233, -13878706}, new int[]{-10851458, -6311230, -15327960, -12957092}, new int[]{-13283221, -8611659, -15920097, -14009262}, new int[]{-13745320, -9993057, -16051680, -14272692}, new int[]{-11243377, -5256996, -15458768, -12956056}, new int[]{-14933440, -12694930, -16118494, -14012078}};
-        int[] iArr2 = iArr[Math.min(this.type, iArr.length - 1)];
+        int[] iArr2 = THEMES[Math.min(Math.max(this.type, 0), THEMES.length - 1)];
         this.topColor = this.day ? iArr2[0] : iArr2[2];
         this.botColor = this.day ? iArr2[1] : iArr2[3];
+    }
+
+    /**
+     * 顶部横幅（城市名那条）的底色：取同一套主题的天空顶部色压暗一档，
+     * 白字仍清晰，换天气时与整屏天空一起变，不再是一块写死的深蓝。
+     */
+    public static int bannerColor(int i, boolean z) {
+        int[] iArr = THEMES[Math.min(Math.max(i, 0), THEMES.length - 1)];
+        int i2 = z ? iArr[0] : iArr[2];
+        return Color.rgb(Math.round(Color.red(i2) * 0.86f),
+                Math.round(Color.green(i2) * 0.86f),
+                Math.round(Color.blue(i2) * 0.86f));
     }
 
     @Override // android.view.View

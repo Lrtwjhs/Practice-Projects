@@ -144,6 +144,32 @@ public class DragShiftTest {
         check("任意距离恒在 150~280ms", inRange);
     }
 
+    /* ================= 让位行松手等速收尾 ================= */
+
+    static void settle() {
+        float step = 90f;
+        // 同速滑停：剩余一样 → 时长一样
+        check("等速：剩余相等时长相等", ShiftMath.settleDuration(45f, 45f, 150L) == 150L);
+        // 剩余更多 → 时长等比拉长（剩余 2 倍，时长 2 倍）
+        check("等速：剩余 2 倍时长 2 倍", ShiftMath.settleDuration(90f, 45f, 150L) == 300L);
+        // 剩余更少 → 更短
+        check("等速：剩余减半时长减半", ShiftMath.settleDuration(22.5f, 45f, 150L) == 75L);
+        // 封顶 300，兜底 60，不崩
+        check("等速：封顶 300", ShiftMath.settleDuration(900f, 45f, 150L) == 300L);
+        check("等速：兜底 60", ShiftMath.settleDuration(0.5f, 45f, 150L) == 60L);
+        long zero = ShiftMath.settleDuration(90f, 0f, 150L);
+        check("等速：被拖剩余为 0 不崩且封顶", zero >= 60L && zero <= 300L);
+        // 单调：剩余越多，时长不缩短
+        boolean mono = true;
+        long prev = -1;
+        for (int r = 0; r <= 1000; r += 10) {
+            long v = ShiftMath.settleDuration(r, 90f, 150L);
+            if (v < prev) mono = false;
+            prev = v;
+        }
+        check("等速：时长随剩余单调不降", mono);
+    }
+
     public static void main(String[] a) {
         for (int n = 3; n <= 6; n++)
             for (int from = 1; from < n; from++)
@@ -151,8 +177,9 @@ public class DragShiftTest {
                     if (from != to) simulate(n, from, to);
         progress();
         drop();
+        settle();
         System.out.println(fail == 0
-                ? "落位 remove+insert + 让位进度 + 落位时长 ALL PASS（位移都在区间内，进度逐行递进，时长单调封顶）"
+                ? "落位 remove+insert + 让位进度 + 落位时长 + 等速收尾 ALL PASS（位移都在区间内，进度逐行递进，时长单调封顶，让位行同速滑停）"
                 : "FAILED " + fail);
     }
 }

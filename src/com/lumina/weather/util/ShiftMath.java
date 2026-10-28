@@ -53,4 +53,22 @@ public final class ShiftMath {
         float grids = Math.abs(distancePx) / step;
         return Math.max(150L, Math.min(280L, Math.round(grids * 150f)));
     }
+
+    /**
+     * 让位行松手收尾的时长：与被拖行同速滑停，而不是同时到位。
+     *
+     * 同时到位（所有行共用同一段时长）会让「剩余距离更多」的行走得更快：刚过中线就松手时，
+     * 让位行可能还剩大半格、被拖行只差一点点，被挤走的那行会明显窜一下。按剩余距离等比折算，
+     * 各行速度一致，观感是被拖行与让位行一起「顺势滑过去」，没有谁抢跑。
+     *
+     * @param rowRemain     本行剩余要走的像素（取绝对值传入亦可）
+     * @param draggedRemain 被拖行剩余像素（同一次松手）
+     * @param draggedMs     被拖行的落位时长（{@link #dropDuration} 的结果）
+     * @return 本行时长，clamp 到 [60, 300]ms
+     */
+    public static long settleDuration(float rowRemain, float draggedRemain, long draggedMs) {
+        float base = Math.max(draggedRemain, 1.0f);
+        long ms = Math.round(draggedMs * Math.abs(rowRemain) / base);
+        return Math.max(60L, Math.min(300L, ms));
+    }
 }

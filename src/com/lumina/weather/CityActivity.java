@@ -71,9 +71,6 @@ public class CityActivity extends Activity {
     private int dragScroll0;
     /* 相邻两行的间距（行高 + 外边距）。让位时其他行按它整体平移一格 */
     private int rowStep;
-    /* 每一行让位动画的目标位移：只有目标变了才重新起动画。
-       原先逐 move 重启 120ms 动画，行会一直"追不上"目标，看着发黏 */
-    private float[] shiftTargets;
     /* 内容区自动滚动：-1 上 / 1 下 / 0 停，逐帧推进代替 60ms 一次的 scrollBy 跳步 */
     private int edgeDir;
     private boolean edgeRunning;
@@ -261,8 +258,7 @@ public class CityActivity extends Activity {
         if (this.rowStep <= 0) {
             this.rowStep = view.getHeight() > 0 ? view.getHeight() : 1;
         }
-        // 让位目标初始全 0：拖动开始时先清掉上一轮可能残留的平移动画
-        this.shiftTargets = new float[this.cityList.getChildCount()];
+        // 拖动开始时先清掉上一轮可能残留的平移动画；让位位移由 applyShift 按 dy 逐帧覆盖
         for (int k = 0; k < this.cityList.getChildCount(); k++) {
             View row = this.cityList.getChildAt(k);
             if (row == null) {
@@ -309,8 +305,10 @@ public class CityActivity extends Activity {
             f = Math.max(minTy, Math.min(maxTy, f));
         }
         this.dragView.setTranslationY(f);
+        // 让位先按 dy 连续落位（纯函数），下面判定目标再读这些实际位移。位移与 dy 一一
+        // 对应、随手指单调变化，不会脱节，也不会「越拖越滞」死锁。
+        applyShift(f);
         // 手指直接映射目标行：手指（加固定抓握偏移）落到哪行的区间内就指向哪行。
-        // 判定用「让位后」的位置（getTop + 当前让位偏移），避免与视觉脱节
         this.cityList.getLocationOnScreen(this.tmpLoc);
         int dragCenter = (((int) (rawY + this.dragGrabOffset)) - this.tmpLoc[1]);
         // 滞回带：手指停在两行中线上时不要来回换目标。原先只比行 top、且没有回差，
@@ -325,12 +323,12 @@ public class CityActivity extends Activity {
             if (childAt == null) {
                 continue;
             }
-            // 行中心按「让位目标」算，不读动画中间值：判定立刻反映决策后的布局，
-            // 不用等 120ms 让位动画跑完才追上手指（原先这里是最大的延迟来源）
-            int shift = (this.shiftTargets != null && i2 < this.shiftTargets.length) ? ((int) this.shiftTargets[i2]) : 0;
-            int center = childAt.getTop() + shift + (childAt.getHeight() / 2);
+            // 行中心读刚写下的实际让位位移（不是旧的满格目标）。让位量随 dy 连续爬升，
+            // 翻转点自然落在两行中线 ±hyst 处；此前按「满格目标」算，翻转被推迟到被拖行
+            // 中心越过让位行中心之后，那一刻进度已封顶，行从 0 瞬移到满格——突然互换的根源
+            int center = childAt.getTop() + (int) childAt.getTranslationY() + (childAt.getHeight() / 2);
             if (this.dragIndex < i2) {
-                // 已纳入目标的行：手指要退回中线以上才踢出；未纳入：越过中线才算进来
+                // 已纳入目标的行：手指要退回中线以下才踢出；未纳入：越过中线才算进来
                 int need = center + (i2 <= this.dragTarget ? -hyst : hyst);
                 if (dragCenter > need) {
                     i = Math.max(i, i2);
@@ -343,8 +341,6 @@ public class CityActivity extends Activity {
             }
         }
         this.dragTarget = i;
-        // 其余行实时让位：被拖行让开的位置由它们平移补上（纯 translation，不重建）
-        applyShift(this.dragIndex, i, f);
     }
 
     /**
@@ -400,44 +396,37 @@ public class CityActivity extends Activity {
     };
 
     /**
-     * 其余行实时让位：被拖行从 from 挪到 to，中间的行平移一格让出空位。
+     * 其余行实时让位：按被拖行的实际位移 {@code dy} 连续驱动，是 dy 的纯函数。
      *
-     * 跟随式（2026-10-28 改）：位移按「被拖行越过了本行多少」实时插值，不再每行跑一段
-     * 固定 120ms 的动画。原先的写法是越界一过阈值就直接 animate 到满格，配
-     * DecelerateInterpolator(1.6f)——前 30% 时间走完 70% 距离再长时间不动，观感是
-     * "猛地窜一格然后急刹"；而且每行都固定 120ms，手指慢慢挪过阈值时行也是 120ms 冲过去，
-     * 速度对不上，于是主角跟手、配角生硬。
+     * 前两版的问题：位移公式本该从 0 起算、随手指连续爬升，却被「目标区间」这条二元闸门
+     * 拦着——而目标翻转发生在手指越过两行中线之后。翻转那一刻 dy 已走过一整格，进度直接
+     * 封顶到 1，让位行从 0 格瞬移到满格，观感就是「突然互换」。闸门还让公式在正向拖动时
+     * 从未真正生效过，所谓跟随只出现在手指回退时。
      *
-     * 现在每一行有自己的进度：第 k 行（离 from 第 order 格）在手指越过 (order-1) 格后开始让位，
-     * 越到 order 格时刚好满格。手指停让位也停，往回带就跟着回。
-     * 判定仍读 {@link #shiftTargets} 里记录的**满格**目标（决策后的布局），不读实际位移——
-     * 否则让位量变小会让行中心后移，反过来更难触发下一格，形成越拖越滞的死锁。
+     * 现在让位与目标解耦：往下拖时（dy&gt;0），被拖行下方的行依次上移让位——第 order 格在
+     * 被拖行越过它前一格后起步，越过它本身时恰好满格；往上拖（dy&lt;0）对称。两行相向而过、
+     * 中线相遇、满格分离，与被拖行跟手的节奏完全同拍；手指停让位也停，往回带就跟着退。
+     *
+     * @param dy 被拖行的实际位移（已含滚动补偿、已按首末行边界 clamp）
      */
-    private void applyShift(int from, int to, float dy) {
-        int dir = to > from ? 1 : -1;
-        float ady = Math.abs(dy);
+    private void applyShift(float dy) {
+        int from = this.dragIndex;
         float step = Math.max(1.0f, this.rowStep);
         for (int k = 0; k < this.cityList.getChildCount(); k++) {
             View row = this.cityList.getChildAt(k);
             if (row == null || row == this.dragView) {
                 continue;
             }
-            boolean inRange = to > from ? (k > from && k <= to) : (k >= to && k < from);
-            if (this.shiftTargets != null && k < this.shiftTargets.length) {
-                this.shiftTargets[k] = inRange ? -dir * step : 0.0f;
+            float ty;
+            if (k > from) {
+                // 下方行：被拖行下移时它上移让位。shiftProgress 对 dy<0 返回 0，天然不回退成负
+                ty = -step * ShiftMath.shiftProgress(dy, k - from, step);
+            } else {
+                // 上方行：被拖行上移（dy<0）时它下移让位，用 -dy 折算成与下方行同款公式
+                ty = step * ShiftMath.shiftProgress(-dy, from - k, step);
             }
-            if (inRange) {
-                int order = Math.abs(k - from);
-                float p = ShiftMath.shiftProgress(ady, order, step);
-                // 有回升动画在跑就先掐掉，否则 setTranslationY 会被属性动画覆盖回去
-                row.animate().cancel();
-                row.setTranslationY(-dir * step * p);
-            } else if (row.getTranslationY() != 0.0f) {
-                // 手指拖回原区间：这行要退回原位。剩下的距离通常不足半格，用短动画收，
-                // 直接归零会在手指回退时看到一下硬跳；曲线与松手落位同一套，手感不打架
-                row.animate().translationY(0.0f).setDuration(120L)
-                        .setInterpolator(new PathInterpolator(0.15f, 0.6f, 0.2f, 1.0f)).start();
-            }
+            row.animate().cancel();
+            row.setTranslationY(ty);
         }
     }
 
@@ -475,7 +464,6 @@ public class CityActivity extends Activity {
         this.dragView = null;
         this.dragIndex = -1;
         this.dragTarget = -1;
-        this.shiftTargets = null;
         // 收手恢复裁剪，被拖行回到列表内正常显示
         this.setDragClip(true);
     }
@@ -508,23 +496,32 @@ public class CityActivity extends Activity {
         boolean moved = to >= 0 && from >= 0 && to != from && from < this.cities.size();
         final float finalTy = moved ? (to - from) * this.rowStep : 0.0f;
         final boolean zMoved = moved;
-        // 落位时长跟着距离走：一格 150ms 起，跨多格才拉长，封顶 280ms。
-        // 原先 90ms 起步太短，松手像"啪"地吸进格位，加上 DecelerateInterpolator(1.4) 起步极陡，
-        // 观感是"嗖地一下钉过去"，跟手指的动作对不上。现在换平滑减速曲线，从手指松开的
-        // 速度里"顺势滑过去"，落定的存在感由 150ms 起步保证。
-        long dropMs = ShiftMath.dropDuration(finalTy, this.rowStep);
-        // 让位中的行补齐到满格。跟随式下它们可能只走到六成，这里用与被拖行相同的时长收尾，
-        // 两边同时到位；若像原先那样直接 setTranslationY 瞬移，松手瞬间会看到让位行跳一下
-        float[] targets = this.shiftTargets;
+        // 落位时长按「剩余距离」算：松得离目标越近滑得越快。原先传 total 距离，松得越近反而
+        // 给越长时长，最后几步像在爬。一格 150ms 起、跨多格才拉长、封顶 280ms，曲线用平滑
+        // 减速，从手指松开的速度里"顺势滑过去"。
+        float draggedFrom = viewOld.getTranslationY();
+        float draggedRemain = Math.abs(finalTy - draggedFrom);
+        long dropMs = ShiftMath.dropDuration(finalTy - draggedFrom, this.rowStep);
         for (int k = 0; k < this.cityList.getChildCount(); k++) {
             View row = this.cityList.getChildAt(k);
             if (row == null || row == viewOld) {
                 continue;
             }
-            float want = targets != null && k < targets.length ? targets[k] : 0.0f;
+            float want = 0.0f;
+            if (moved) {
+                if (to > from && k > from && k <= to) {
+                    want = -this.rowStep;
+                } else if (to < from && k >= to && k < from) {
+                    want = this.rowStep;
+                }
+            }
             row.animate().cancel();
             if (row.getTranslationY() != want) {
-                row.animate().translationY(want).setDuration(dropMs)
+                // 让位行与被拖行同速滑停：剩余越多时长越长、越少越短。若全行共用同一段时长，
+                // 剩得多的行就得走更快，刚过中线就松手时被挤走的行会"窜"一下
+                long rowMs = ShiftMath.settleDuration(Math.abs(want - row.getTranslationY()),
+                        draggedRemain, dropMs);
+                row.animate().translationY(want).setDuration(rowMs)
                         .setInterpolator(new PathInterpolator(0.15f, 0.6f, 0.2f, 1.0f)).start();
             }
         }
@@ -560,7 +557,6 @@ public class CityActivity extends Activity {
         this.dragView = null;
         this.dragIndex = -1;
         this.dragTarget = -1;
-        this.shiftTargets = null;
         if (moved) {
             int size = this.cities.size();
             Models.City cityRemove = this.cities.remove(Math.max(0, Math.min(from, size - 1)));

@@ -37,7 +37,7 @@
                 <GridLayout android:id="@id/lifeGrid" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="8.0dip" android:columnCount="2" />
             </LinearLayout>
             <TextView android:textSize="11.0sp" android:textColor="#66ffffff" android:gravity="center" android:id="@id/tvFooter" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="18.0dip" android:text="数据来源 Open-Meteo" />
-            <TextView android:textSize="10.0sp" android:textColor="#4dffffff" android:gravity="center" android:id="@id/tvVersion" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="6.0dip" android:text="Version 3.1.1 Beta 一苇杭之 · Copyright ©2026 Lrtwjhs" />
+            <TextView android:textSize="10.0sp" android:textColor="#4dffffff" android:gravity="center" android:id="@id/tvVersion" android:layout_width="fill_parent" android:layout_height="wrap_content" android:layout_marginTop="6.0dip" android:text="Version 3.1.1 Beta 一苇杭之 Copyright ©2026 Lrtwjhs" />
         </LinearLayout>
     </ScrollView>
     <LinearLayout android:tag="headerBar" android:gravity="center_vertical" android:orientation="horizontal" android:paddingLeft="20.0dip" android:paddingRight="20.0dip" android:paddingTop="48.0dip" android:layout_width="fill_parent" android:layout_height="wrap_content">

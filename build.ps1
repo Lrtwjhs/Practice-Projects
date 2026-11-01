@@ -251,13 +251,13 @@ $verText = $newName -replace '-', ' '
 $verText = $verText -replace '\bbeta\b', 'Beta'
 $verText = $verText -replace '\balpha\b', 'Alpha'
 $verText = $verText -replace '\brc\b', 'RC'
-# 落款是三个变量拼出来的：版本（apktool.yml）、年份（默认当前年）、作者（从现有落款继承，可用 -Author 覆盖）。
-# 之前把「Version 3.0.6 Beta ©2026 Lrtwjhs」当常量整串写死，跨年或换作者就得手工改。
+# 落款是三个变量拼出来的：版本（apktool.yml）、年份（默认当前年）、作者（默认一苇杭之，可用 -Author 覆盖）。
+# 格式：Version x.x.x Beta 一苇杭之 · Copyright ©年份 Lrtwjhs
 $yearNow = if ($Year -gt 0) { $Year } else { (Get-Date).Year }
-$authorName = $Author
-if (-not $authorName -and $oldText -match '©\s*\d{4}\s*(.+?)\s*$') { $authorName = $Matches[1] }
-$newText = "Version $verText ©$yearNow"
-if ($authorName) { $newText = "$newText $authorName" }
+if ($Author) { $authorName = $Author } else { $authorName = "一苇杭之" }
+
+$newText = "Version $verText $authorName · Copyright ©$yearNow Lrtwjhs"
+
 if ($newText -cne $oldText) {
     $layout = $layout.Replace('android:text="' + $oldText + '"', 'android:text="' + $newText + '"')
     [IO.File]::WriteAllText($layoutPath, $layout, (New-Object Text.UTF8Encoding($false)))

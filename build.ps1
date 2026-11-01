@@ -252,11 +252,11 @@ $verText = $verText -replace '\bbeta\b', 'Beta'
 $verText = $verText -replace '\balpha\b', 'Alpha'
 $verText = $verText -replace '\brc\b', 'RC'
 # 落款是三个变量拼出来的：版本（apktool.yml）、年份（默认当前年）、作者（默认一苇杭之，可用 -Author 覆盖）。
-# 格式：Version x.x.x Beta 一苇杭之 Copyright ©年份 Lrtwjhs
+# 格式：Version x.x.x Beta · 一苇杭之 · Copyright ©年份 Lrtwjhs
 $yearNow = if ($Year -gt 0) { $Year } else { (Get-Date).Year }
 if ($Author) { $authorName = $Author } else { $authorName = "一苇杭之" }
 
-$newText = "Version $verText $authorName Copyright ©$yearNow Lrtwjhs"
+$newText = "Version $verText · $authorName · Copyright ©$yearNow Lrtwjhs"
 
 if ($newText -cne $oldText) {
     $layout = $layout.Replace('android:text="' + $oldText + '"', 'android:text="' + $newText + '"')

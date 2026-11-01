@@ -1,3 +1,7 @@
+/*
+ * Author: 一苇杭之 · Copyright ©2026 Lrtwjhs
+ */
+
 import java.util.ArrayList;
 import java.util.Collections;
 

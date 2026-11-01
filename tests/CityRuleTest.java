@@ -1,3 +1,7 @@
+/*
+ * Author: 一苇杭之 · Copyright ©2026 Lrtwjhs
+ */
+
 import java.util.*;
 
 /** 验证：首装保底北京（定位第一北京第二）、1+9 名额、删光不复活 */

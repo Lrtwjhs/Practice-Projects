@@ -1,3 +1,7 @@
+/*
+ * Author: 一苇杭之 · Copyright ©2026 Lrtwjhs
+ */
+
 import java.util.*;
 
 /** 严格照抄 MainActivity/CityActivity/Prefs 真实代码的关键方法与赋值顺序，跑「点添加」场景 */

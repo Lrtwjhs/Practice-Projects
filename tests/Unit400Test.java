@@ -1,3 +1,7 @@
+/*
+ * Author: 一苇杭之 · Copyright ©2026 Lrtwjhs
+ */
+
 import com.lumina.weather.util.Tips;
 import java.io.File;
 import java.nio.charset.StandardCharsets;

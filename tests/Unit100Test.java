@@ -1,3 +1,7 @@
+/*
+ * Author: 一苇杭之 · Copyright ©2026 Lrtwjhs
+ */
+
 import android.content.Context;
 import com.lumina.weather.api.WeatherApi;
 import com.lumina.weather.model.Models;

@@ -1,3 +1,7 @@
+/*
+ * Author: 一苇杭之 · Copyright ©2026 Lrtwjhs
+ */
+
 import com.lumina.weather.model.Models;
 import com.lumina.weather.util.CityDB;
 import java.util.ArrayList;

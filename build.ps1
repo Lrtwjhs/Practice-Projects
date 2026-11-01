@@ -1,4 +1,5 @@
-﻿<#
+# Author: 一苇杭之 · Copyright ©2026 Lrtwjhs
+<#
 .SYNOPSIS
     云霁天气 · 一键打包（无 Gradle 手工链的程序化版本）
 

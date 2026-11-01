@@ -1,3 +1,7 @@
+/*
+ * Author: 一苇杭之 · Copyright ©2026 Lrtwjhs
+ */
+
 package com.lumina.weather;
 
 import android.animation.ArgbEvaluator;
@@ -92,6 +96,7 @@ public class MainActivity extends Activity {
     private TextView tvFeels;
     private TextView tvFooter;
     private TextView tvTemp;
+    private TextView tvVersion;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private int index = 0;
     private boolean loading = false;
@@ -174,6 +179,11 @@ public class MainActivity extends Activity {
             this.tvFeels = (TextView) findViewById(R.id.tvFeels);
             this.tvAqi = (TextView) findViewById(R.id.tvAqi);
             this.tvFooter = (TextView) findViewById(R.id.tvFooter);
+            this.tvVersion = (TextView) findViewById(R.id.tvVersion);
+            if (this.tvVersion != null) {
+                // 落款年份取设备当前年份：跨年后不必重新打包，版权年份也不会停在打包那年
+                this.tvVersion.setText(this.tvVersion.getText().toString().replaceFirst("©\\d{4}", "©" + Calendar.getInstance().get(Calendar.YEAR)));
+            }
             this.tvDate = (TextView) findViewById(R.id.tvDate);
             this.ivLocated = (ImageView) findViewById(R.id.ivLocated);
             this.dailyList = (LinearLayout) findViewById(R.id.dailyList);

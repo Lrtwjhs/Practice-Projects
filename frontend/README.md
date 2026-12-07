@@ -1,10 +1,7 @@
-# Front-Projects
+# 前端项目
 
-前端练手项目
+- [ele](ele)：Vue 2 + ES6 + Webpack 仿饿了么 App
 
-## 1、ele
-Vue+es6+webpack
+Demo：https://lrtwjhs.github.io/demo/ele
 
-仿饿了么APP Vue2重构学习项目
-
-Demo：[https://lrtwjhs.github.io/demo/ele](https://lrtwjhs.github.io/demo/ele)
+完整说明见[仓库根 README](../README.md)。

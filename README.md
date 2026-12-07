@@ -36,12 +36,15 @@
 ## 三、界面
 
 <p align="center">
-  <img src="docs/screenshots/ele.png" height="320" alt="ele 仿饿了么">
-  <img src="docs/screenshots/calculator.png" height="320" alt="JavaFX 计算器">
+  <img src="docs/screenshots/ele.png" alt="ele 仿饿了么" width="88%">
+  <br>
+  <sub>ele · Vue 2 仿饿了么（移动端 Web）</sub>
 </p>
 
 <p align="center">
-  <sub>ele（Vue 2 仿饿了么） · Calculator（JavaFX 桌面计算器）</sub>
+  <img src="docs/screenshots/calculator.png" alt="JavaFX 计算器" width="34%">
+  <br>
+  <sub>Calculator · JavaFX 桌面计算器</sub>
 </p>
 
 ## 四、运行方式

@@ -21,12 +21,12 @@
 
 ## 二、子项目一览
 
-| 项目 | 分区 | 技术栈 | 类型 | 入口 |
-|---|---|---|---|---|
-| [Ele](frontend/Ele) | 前端 | Vue 2 + ES6 + Webpack | 移动端 Web | `frontend/Ele` |
-| [Calculator-JavaFX](backend/Calculator-JavaFX) | 后端 | JavaFX | 桌面应用 | `backend/Calculator-JavaFX` |
-| [Electronic-Mall-Platform](backend/Electronic-Mall-Platform) | 后端 | Java + Spring + MyBatis | Java Web | `backend/Electronic-Mall-Platform` |
-| [Yunji-Weather](backend/Yunji-Weather) | 后端 | Java + Android（apktool 工程） | Android 应用 | `backend/Yunji-Weather` |
+| 项目 | 分区 | 技术栈 | 类型 |
+|---|---|---|---|
+| [Ele](frontend/Ele) | 前端 | Vue 2 + Webpack | 移动端 Web |
+| [Calculator-JavaFX](backend/Calculator-JavaFX) | 后端 | JavaFX | 桌面应用 |
+| [Electronic-Mall-Platform](backend/Electronic-Mall-Platform) | 后端 | Spring + MyBatis | Java Web |
+| [Yunji-Weather](backend/Yunji-Weather) | 后端 | Java + Android | Android 应用 |
 
 ## 三、界面
 
@@ -40,6 +40,12 @@
   <img src="docs/screenshots/calculator.png" alt="JavaFX 计算器" width="34%">
   <br>
   <sub>Calculator · JavaFX 桌面计算器</sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/yunji.png" alt="云霁天气" width="34%">
+  <br>
+  <sub>Yunji-Weather · 云霁天气（Android）</sub>
 </p>
 
 ## 四、运行方式

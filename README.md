@@ -48,6 +48,10 @@
   <sub>Yunji-Weather · 云霁天气（Android）</sub>
 </p>
 
+<p align="center">
+  <sub>Electronic-Mall-Platform 为服务端项目（Spring + MyBatis），本仓库内只含接口与业务代码，不含前端页面。</sub>
+</p>
+
 ## 四、运行方式
 
 ### Ele

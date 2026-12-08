@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="white">#ffffffff</color>
+    <color name="white_70">#b3ffffff</color>
+    <color name="white_50">#80ffffff</color>
+    <color name="card_stroke">#33ffffff</color>
+    <color name="city_bg_top">#ff131c33</color>
+    <color name="city_bg_bot">#ff1f3a5f</color>
+</resources>

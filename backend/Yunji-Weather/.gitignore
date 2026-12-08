@@ -1,0 +1,19 @@
+# 构建产物
+build/
+out/
+*.apk
+*.idsig
+*.dex
+*.jar
+*.class
+
+# 签名
+*.keystore
+*.jks
+
+# IDE
+.idea/
+*.iml
+
+# 预览归档（本地留存，不入库）
+docs/预览归档/

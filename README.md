@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/screenshots/banner.png" alt="Practice Projects" width="100%">
+  <img src="docs/screenshots/banner.png?v=7c4281cb" alt="Practice Projects" width="100%">
 </p>
 
 <h1 align="center">Practice Projects</h1>
@@ -12,12 +12,11 @@
   <img src="https://img.shields.io/badge/Vue-2.x-4FC08D?logo=vuedotjs&logoColor=white" alt="Vue 2">
   <img src="https://img.shields.io/badge/JavaFX-%E6%A1%8C%E9%9D%A2-E0A13C" alt="JavaFX">
   <img src="https://img.shields.io/badge/Spring%20%2B%20MyBatis-MMALL-6DB33F?logo=spring&logoColor=white" alt="Spring + MyBatis">
-  <img src="https://img.shields.io/badge/%E5%AD%90%E9%A1%B9%E7%9B%AE-3-6B5BD2" alt="3 个子项目">
 </p>
 
 ## 一、这是什么
 
-这里收纳了我在不同阶段写的前后端练手项目。原仓库 `F-Projects` 与 `B-Projects` 已合并到这里，两边的提交历史都保留。
+这里收纳了我在不同阶段写的前后端练手项目。
 
 - **前端**：Vue 2 仿饿了么移动端
 - **桌面**：JavaFX 计算器

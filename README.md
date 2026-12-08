@@ -17,23 +17,18 @@
 
 ## 一、这是什么
 
-这里收纳了我在不同阶段写的练手项目，按**前端**与**后端**两大类分区存放，每个子项目彼此独立，按需进入对应目录运行。
+这里收纳了我在不同阶段写的前后端练手项目，每个项目彼此独立，按需进入对应目录运行。
 
-## 二、前端项目
+## 二、子项目一览
 
 | 项目 | 技术栈 | 类型 | 入口 |
 |---|---|---|---|
 | [Ele](frontend/Ele) | Vue 2 + ES6 + Webpack | 移动端 Web | `frontend/Ele` |
-
-## 三、后端项目
-
-| 项目 | 技术栈 | 类型 | 入口 |
-|---|---|---|---|
 | [Calculator-JavaFX](backend/Calculator-JavaFX) | JavaFX | 桌面应用 | `backend/Calculator-JavaFX` |
 | [Electronic-Mall-Platform](backend/Electronic-Mall-Platform) | Java + Spring + MyBatis | Java Web | `backend/Electronic-Mall-Platform` |
 | [Yunji-Weather](backend/Yunji-Weather) | Java + Android（apktool 工程） | Android 应用 | `backend/Yunji-Weather` |
 
-## 四、界面
+## 三、界面
 
 <p align="center">
   <img src="docs/screenshots/ele.png" alt="Ele 仿饿了么" width="88%">
@@ -47,7 +42,7 @@
   <sub>Calculator · JavaFX 桌面计算器</sub>
 </p>
 
-## 五、运行方式
+## 四、运行方式
 
 ### Ele
 
@@ -84,13 +79,13 @@ apktool 工程，无 Gradle，通过脚本一键打包：
 
 ```powershell
 cd backend/Yunji-Weather
-powershell -File build.ps1              # 沿用当前版本号
+powershell -File build.ps1                       # 沿用当前版本号
 powershell -File build.ps1 -Version 3.0.7-beta   # 指定版本
 ```
 
 脚本会同步 manifest、apktool.yml 与主页落款的版本号，然后依次执行 `apktool b` → `javac` → `d8` → 注 dex → `zipalign` → `apksigner`，产物默认落在 `build/` 下。
 
-## 六、目录结构
+## 五、目录结构
 
 ```
 Practice-Projects/
@@ -113,7 +108,7 @@ Practice-Projects/
 └── docs/screenshots/                README 展示图
 ```
 
-## 七、说明
+## 六、说明
 
 - 这些项目以学习和练习为主，不追求生产级完整度
 - `Ele` 的图片与文案仅用于仿写练习，版权归原平台所有

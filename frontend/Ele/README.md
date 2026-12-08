@@ -1,4 +1,4 @@
-# ele
+# Ele
 
 Vue 2 + ES6 + Webpack 仿饿了么 App 学习项目。
 

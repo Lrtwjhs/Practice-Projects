@@ -21,12 +21,12 @@
 
 ## 二、子项目一览
 
-| 项目 | 技术栈 | 类型 | 入口 |
-|---|---|---|---|
-| [Ele](frontend/Ele) | Vue 2 + ES6 + Webpack | 移动端 Web | `frontend/Ele` |
-| [Calculator-JavaFX](backend/Calculator-JavaFX) | JavaFX | 桌面应用 | `backend/Calculator-JavaFX` |
-| [Electronic-Mall-Platform](backend/Electronic-Mall-Platform) | Java + Spring + MyBatis | Java Web | `backend/Electronic-Mall-Platform` |
-| [Yunji-Weather](backend/Yunji-Weather) | Java + Android（apktool 工程） | Android 应用 | `backend/Yunji-Weather` |
+| 项目 | 分区 | 技术栈 | 类型 | 入口 |
+|---|---|---|---|---|
+| [Ele](frontend/Ele) | 前端 | Vue 2 + ES6 + Webpack | 移动端 Web | `frontend/Ele` |
+| [Calculator-JavaFX](backend/Calculator-JavaFX) | 后端 | JavaFX | 桌面应用 | `backend/Calculator-JavaFX` |
+| [Electronic-Mall-Platform](backend/Electronic-Mall-Platform) | 后端 | Java + Spring + MyBatis | Java Web | `backend/Electronic-Mall-Platform` |
+| [Yunji-Weather](backend/Yunji-Weather) | 后端 | Java + Android（apktool 工程） | Android 应用 | `backend/Yunji-Weather` |
 
 ## 三、界面
 
